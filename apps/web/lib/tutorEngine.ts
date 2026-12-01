@@ -5,14 +5,13 @@ import { retrieveCourseContext } from "@tutoros/db/retrieval";
 import { recommend_next_topic, update_mastery } from "./tutorTools";
 import type { TutorResponsePayload, WhiteboardCommand } from "@tutoros/types";
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-
 export async function tutorRespond(input: {
   lessonId: string;
   message: string;
   teachingMode: "lecture" | "socratic" | "problem_solving" | "quiz" | "revision" | "exam_prep";
   explanationStyle: "simple" | "standard_university" | "exam_focused" | "intuitive" | "formal_proof";
 }): Promise<TutorResponsePayload> {
+  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const lesson = await prisma.lesson.findUnique({ where: { id: input.lessonId } });
   if (!lesson) throw new Error("Lesson not found");
 

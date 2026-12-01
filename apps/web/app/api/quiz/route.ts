@@ -19,8 +19,6 @@ const generatedQuizSchema = z.object({
   })).min(1).max(10)
 });
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-
 export async function POST(req: Request) {
   const user = await getOrCreateCurrentUser();
   if (!user) {
@@ -49,6 +47,7 @@ export async function POST(req: Request) {
       topicTitle = topic.title;
     }
 
+    const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
     const completion = await client.responses.create({
       model: "gpt-4.1-mini",
       input: [
