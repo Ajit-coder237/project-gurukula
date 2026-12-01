@@ -6,7 +6,7 @@ export function chunkText(content: string, chunkSize = 700, overlap = 120): stri
     throw new Error("overlap must be a non-negative integer smaller than chunkSize");
   }
 
-  const words = content.split(/\\s+/).filter(Boolean);
+  const words = content.split(/\s+/).filter(Boolean);
   const chunks: string[] = [];
   let i = 0;
 
