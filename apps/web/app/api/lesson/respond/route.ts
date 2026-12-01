@@ -36,7 +36,12 @@ export async function POST(req: Request) {
         lessonId: lesson.id,
         role: "TUTOR",
         content: `${tutor.answer}\n\nCFU: ${tutor.checkForUnderstanding}\nPractice: ${tutor.practiceTask}`,
-        citations: tutor.citations
+        citations: tutor.citations.map((citation) => ({
+          chunkId: citation.chunkId,
+          materialId: citation.materialId,
+          title: citation.title,
+          snippet: citation.snippet
+        }))
       }
     });
 
