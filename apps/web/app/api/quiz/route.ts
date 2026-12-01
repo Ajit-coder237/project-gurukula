@@ -14,7 +14,7 @@ const generatedQuizSchema = z.object({
     prompt: z.string().min(1),
     questionType: z.enum(["MCQ", "SHORT_ANSWER"]),
     options: z.array(z.string()).optional(),
-    answerKey: z.unknown(),
+    answerKey: z.record(z.unknown()),
     explanation: z.string().min(1)
   })).min(1).max(10)
 });
