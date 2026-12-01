@@ -1,9 +1,15 @@
 import { LessonClient } from "@/components/LessonClient";
 
-export default function LessonPage({ params }: { params: { lessonId: string } }) {
+export default async function LessonPage({
+  params
+}: {
+  params: Promise<{ lessonId: string }>;
+}) {
+  const { lessonId } = await params;
+
   return (
     <main className="p-6">
-      <LessonClient lessonId={params.lessonId} />
+      <LessonClient lessonId={lessonId} />
     </main>
   );
 }
