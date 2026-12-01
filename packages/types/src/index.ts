@@ -13,6 +13,14 @@ export type ExplanationStyle =
   | "intuitive"
   | "formal_proof";
 
+export type JsonPrimitive = string | number | boolean | null;
+
+export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
+
+export interface JsonObject {
+  [key: string]: JsonValue;
+}
+
 export type WhiteboardCommandType =
   | "write_text"
   | "draw_arrow"
@@ -42,7 +50,7 @@ export interface TutorResponsePayload {
 
 export interface WhiteboardCommand {
   type: WhiteboardCommandType;
-  payload: Record<string, unknown>;
+  payload: JsonObject;
   delayMs?: number;
 }
 
