@@ -1,8 +1,13 @@
 import { prisma } from "@tutoros/db/client";
 import { redirect } from "next/navigation";
 
-export default async function NewLessonPage({ searchParams }: { searchParams: { courseId?: string } }) {
-  if (!searchParams.courseId) return <div className="p-8">Missing course ID</div>;
+export default async function NewLessonPage({
+  searchParams
+}: {
+  searchParams: Promise<{ courseId?: string }>;
+}) {
+  const { courseId } = await searchParams;
+  if (!courseId) return <div className="p-8">Missing course ID</div>;
 
   const firstUser = await prisma.user.findFirst({
     where: { email: "demo@tutoros.dev" }
@@ -11,7 +16,7 @@ export default async function NewLessonPage({ searchParams }: { searchParams: { 
   });
   const lesson = await prisma.lesson.create({
     data: {
-      courseId: searchParams.courseId,
+      courseId,
       userId: firstUser.id,
       teachingMode: "lecture",
       explanationStyle: "standard_university"
