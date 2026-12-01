@@ -1,0 +1,61 @@
+# TutorOS Implementation Backlog
+
+This backlog translates the repository review into small, testable engineering tasks. Priorities: **P0** blocks safe core usage; **P1** completes core learning behavior; **P2** production hardening and polish.
+
+## Foundation
+
+- [ ] **BASE-01 (P0):** Verify root manifest, pnpm version, lockfile, and workspace install. Acceptance: clean install documented from a fresh checkout.
+- [ ] **BASE-02 (P0):** Run Prisma validate/generate and initialize a clean pgvector database. Acceptance: reproducible migration setup documented.
+- [ ] **BASE-03 (P1):** Add CI for type-check, lint, tests, and build. Acceptance: pull requests receive required automated checks.
+
+## Authentication and data isolation
+
+- [x] **AUTH-01 (P0):** Add a shared Clerk-to-database user resolver.
+- [x] **AUTH-02 (P0):** Require authentication and assign new courses to the signed-in user.
+- [x] **AUTH-03 (P0):** Enforce lesson ownership before accepting tutor messages.
+- [x] **AUTH-04 (P0):** Enforce course ownership for retrieval and material ownership for ingestion.
+- [x] **AUTH-05 (P0):** Restrict quiz creation and animation job creation to owned course/lesson resources.
+- [ ] **AUTH-06 (P0):** Audit every remaining API route and server action for authentication and resource ownership. Acceptance: endpoint inventory and cross-user tests.
+- [ ] **AUTH-07 (P0):** Add tests for anonymous requests, valid owner, non-owner, and missing resources. Acceptance: all protected route cases covered.
+- [ ] **AUTH-08 (P1):** Add Clerk webhook/synchronization strategy for account lifecycle and email changes. Acceptance: documented idempotent sync and deletion policy.
+
+## Ingestion and retrieval
+
+- [ ] **ING-01 (P0):** Add authenticated file upload and object storage abstraction. Acceptance: upload supported files with size/type validation.
+- [ ] **ING-02 (P0):** Extract PDF, DOCX, PPTX, and TXT with page/slide provenance. Acceptance: extraction fixtures and tests.
+- [ ] **ING-03 (P1):** Add durable ingestion state transitions, retry, failure metadata, and cleanup.
+- [ ] **RAG-01 (P0):** Generate and persist versioned embeddings for chunks.
+- [ ] **RAG-02 (P0):** Implement pgvector similarity retrieval with course/material filters.
+- [ ] **RAG-03 (P1):** Add hybrid keyword/vector ranking and evaluate whether reranking improves results.
+- [ ] **RAG-04 (P1):** Build a manually reviewed query benchmark and report Recall@K, Precision@K, and MRR.
+- [ ] **RAG-05 (P1):** Return stable document/page/chunk citations in tutor responses.
+
+## Tutor, assessment, and progress
+
+- [ ] **TUTOR-01 (P1):** Persist and load conversation history consistently.
+- [ ] **TUTOR-02 (P1):** Validate structured tutor responses and handle refusals, malformed output, timeouts, and provider errors.
+- [ ] **TUTOR-03 (P1):** Ensure tutor answers are grounded in retrieved course context and explicitly disclose insufficient evidence.
+- [ ] **QUIZ-01 (P1):** Add quiz-generation tests and ensure answer keys are never returned in student-facing quiz payloads.
+- [ ] **QUIZ-02 (P1):** Implement server-side grading and quiz-attempt persistence.
+- [ ] **MAST-01 (P1):** Replace fixed mastery increments with assessment- and interaction-based evidence.
+- [ ] **MAST-02 (P2):** Add mastery transition tests and transparent recommendation rules.
+
+## Interactive tools
+
+- [ ] **BOARD-01 (P1):** Implement a typed, versioned whiteboard command interpreter.
+- [ ] **BOARD-02 (P1):** Persist/replay whiteboard state and test malformed/unknown commands.
+- [ ] **ANIM-01 (P1):** Connect Next.js animation requests to the FastAPI worker.
+- [ ] **ANIM-02 (P1):** Use durable queue/job state and unique artifact paths per job.
+- [ ] **ANIM-03 (P1):** Validate inputs and ensure user prompts are never interpolated as executable Python source.
+
+## Production readiness
+
+- [ ] **OPS-01 (P1):** Add structured logs, request IDs, error monitoring, and redaction.
+- [ ] **OPS-02 (P1):** Add rate limits and quotas to expensive AI/upload endpoints.
+- [ ] **QA-01 (P1):** Add Playwright journey: sign in → create course → ingest material → ask grounded question → take quiz → inspect progress.
+- [ ] **OPS-03 (P2):** Document deployment, secrets, backups, restore, and rollback.
+- [ ] **OPS-04 (P2):** Add dependency/security scanning and accessibility checks.
+
+## Implementation rule
+
+Complete one cohesive task at a time. Add or update tests with each behavior change. Record actual verification output. Do not mark a task complete solely because code was added; mark it complete only after its acceptance criteria and tests are satisfied.
