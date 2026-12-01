@@ -1,12 +1,15 @@
 import { prisma } from "@tutoros/db/client";
 import { createCourseSchema } from "@/lib/validation";
+import { getOrCreateCurrentUser } from "@/lib/auth";
 
 export async function POST(req: Request) {
+  const user = await getOrCreateCurrentUser();
+  if (!user) {
+    return Response.json({ error: "Authentication required" }, { status: 401 });
+  }
+
   try {
     const payload = createCourseSchema.parse(await req.json());
-    const user = await prisma.user.findFirst();
-    if (!user) return Response.json({ error: "No user seeded" }, { status: 400 });
-
     const course = await prisma.course.create({
       data: {
         userId: user.id,
@@ -17,8 +20,11 @@ export async function POST(req: Request) {
       }
     });
 
-    return Response.json({ courseId: course.id });
+    return Response.json({ courseId: course.id }, { status: 201 });
   } catch (error) {
-    return Response.json({ error: (error as Error).message }, { status: 400 });
+    return Response.json(
+      { error: error instanceof Error ? error.message : "Invalid course payload" },
+      { status: 400 }
+    );
   }
 }
