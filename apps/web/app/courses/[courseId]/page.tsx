@@ -1,9 +1,14 @@
 import { prisma } from "@tutoros/db/client";
 import Link from "next/link";
 
-export default async function CoursePage({ params }: { params: { courseId: string } }) {
+export default async function CoursePage({
+  params
+}: {
+  params: Promise<{ courseId: string }>;
+}) {
+  const { courseId } = await params;
   const course = await prisma.course.findUnique({
-    where: { id: params.courseId },
+    where: { id: courseId },
     include: { modules: { include: { topics: true } }, recommendations: true }
   });
 
