@@ -19,6 +19,21 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@tutoros/types/*": [
+        "../../packages/types/src/*"
+      ],
+      "@tutoros/ai/*": [
+        "../../packages/ai/src/*"
+      ],
+      "@tutoros/db/*": [
+        "../../packages/db/src/*"
+      ],
+      "@tutoros/ui/*": [
+        "../../packages/ui/src/*"
+      ],
+      "@tutoros/config/*": [
+        "../../packages/config/src/*"
       ]
     }
   },
