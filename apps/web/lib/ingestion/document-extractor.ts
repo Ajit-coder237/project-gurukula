@@ -34,7 +34,9 @@ export class DocumentIngestionError extends Error {
       | "ARCHIVE_LIMIT"
       | "PAGE_LIMIT"
       | "EXTRACTED_TEXT_LIMIT"
-      | "NO_EXTRACTABLE_TEXT",
+      | "NO_EXTRACTABLE_TEXT"
+      | "MATERIAL_NOT_FOUND"
+      | "STORAGE_INTEGRITY_FAILED",
   ) {
     super(message);
     this.name = "DocumentIngestionError";
