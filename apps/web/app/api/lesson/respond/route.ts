@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { prisma } from "@tutoros/db/client";
 import { tutorMessageSchema } from "@/lib/validation";
 import { tutorRespond } from "@/lib/tutorEngine";
@@ -15,7 +16,7 @@ export async function POST(req: Request) {
     // Scope the lesson lookup to its owner before reading or writing any lesson data.
     const lesson = await prisma.lesson.findFirst({
       where: { id: payload.lessonId, userId: user.id },
-      select: { id: true }
+      select: { id: true },
     });
     if (!lesson) {
       return Response.json({ error: "Lesson not found" }, { status: 404 });
@@ -25,42 +26,61 @@ export async function POST(req: Request) {
       data: {
         lessonId: lesson.id,
         role: "STUDENT",
-        content: payload.message
-      }
+        content: payload.message,
+      },
     });
 
     const tutor = await tutorRespond(payload);
 
-    await prisma.lessonMessage.create({
-      data: {
-        lessonId: lesson.id,
-        role: "TUTOR",
-        content: `${tutor.answer}\n\nCFU: ${tutor.checkForUnderstanding}\nPractice: ${tutor.practiceTask}`,
-        citations: tutor.citations.map((citation) => ({
-          chunkId: citation.chunkId,
-          materialId: citation.materialId,
-          title: citation.title,
-          snippet: citation.snippet
-        }))
+    // Persist the tutor response and its whiteboard events atomically. Returning
+    // event IDs lets the browser replay idempotently after refresh/reconnect.
+    const whiteboardEvents = await prisma.$transaction(async (tx) => {
+      await tx.lessonMessage.create({
+        data: {
+          lessonId: lesson.id,
+          role: "TUTOR",
+          content: `${tutor.answer}\n\nCFU: ${tutor.checkForUnderstanding}\nPractice: ${tutor.practiceTask}`,
+          citations: tutor.citations.map((citation) => ({
+            chunkId: citation.chunkId,
+            materialId: citation.materialId,
+            title: citation.title,
+            snippet: citation.snippet,
+          })),
+        },
+      });
+
+      const events = [];
+      for (const [orderIndex, command] of tutor.whiteboardActions.entries()) {
+        const event = await tx.whiteboardEvent.create({
+          data: {
+            lessonId: lesson.id,
+            commandType: command.type,
+            payload: command.payload,
+            orderIndex,
+          },
+        });
+        events.push(event);
       }
+      return events;
     });
 
-    if (tutor.whiteboardActions.length > 0) {
-      await prisma.whiteboardEvent.createMany({
-        data: tutor.whiteboardActions.map((event, orderIndex) => ({
-          lessonId: lesson.id,
-          commandType: event.type,
-          payload: event.payload,
-          orderIndex
-        }))
-      });
+    return Response.json({ ...tutor, whiteboardEvents });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return Response.json(
+        { error: "Invalid tutor request", issues: error.issues },
+        { status: 400 },
+      );
     }
 
-    return Response.json(tutor);
-  } catch (error) {
     return Response.json(
-      { error: error instanceof Error ? error.message : "Unable to process tutor request" },
-      { status: 400 }
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unable to process tutor request",
+      },
+      { status: 500 },
     );
   }
 }

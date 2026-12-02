@@ -42,8 +42,8 @@ This backlog translates the repository review into small, testable engineering t
 
 ## Interactive tools
 
-- [ ] **BOARD-01 (P1):** Implement a typed, versioned whiteboard command interpreter.
-- [ ] **BOARD-02 (P1):** Persist/replay whiteboard state and test malformed/unknown commands.
+- [x] **BOARD-01 (P1):** Implement a typed, versioned whiteboard command interpreter. Verified with the version 1 Zod contract and native tldraw text/geo/arrow shape mapping.
+- [x] **BOARD-02 (P1):** Persist/replay whiteboard state and test malformed/unknown commands. Verified with authenticated lesson-scoped event APIs, replay/idempotency tests, malformed-event isolation, and tutor-only clear behavior.
 - [ ] **ANIM-01 (P1):** Connect Next.js animation requests to the FastAPI worker.
 - [ ] **ANIM-02 (P1):** Use durable queue/job state and unique artifact paths per job.
 - [ ] **ANIM-03 (P1):** Validate inputs and ensure user prompts are never interpolated as executable Python source.

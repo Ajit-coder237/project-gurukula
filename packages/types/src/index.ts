@@ -14,7 +14,6 @@ export type ExplanationStyle =
   | "formal_proof";
 
 export type JsonPrimitive = string | number | boolean | null;
-
 export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
 
 export interface JsonObject {
@@ -48,7 +47,9 @@ export interface TutorResponsePayload {
   recommendAnimation?: AnimationRequest;
 }
 
+/** Version 1 is the first stable tutor-to-canvas command contract. */
 export interface WhiteboardCommand {
+  version?: 1;
   type: WhiteboardCommandType;
   payload: JsonObject;
   delayMs?: number;
