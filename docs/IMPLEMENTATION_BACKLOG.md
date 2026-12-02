@@ -21,14 +21,14 @@ This backlog translates the repository review into small, testable engineering t
 
 ## Ingestion and retrieval
 
-- [ ] **ING-01 (P0):** Add authenticated file upload and object storage abstraction. Acceptance: upload supported files with size/type validation.
-- [ ] **ING-02 (P0):** Extract PDF, DOCX, PPTX, and TXT with page/slide provenance. Acceptance: extraction fixtures and tests.
+- [x] **ING-01 (P0):** Add authenticated file upload and object storage abstraction. Verified owner-scoped multipart uploads, MIME/signature checks, 10 MiB limit, SHA-256 duplicate detection, private S3-compatible storage, and a git-ignored local development adapter.
+- [x] **ING-02 (P0):** Extract PDF, DOCX, PPTX, and TXT with page/slide provenance. Verified PDF page, PPTX slide-order, DOCX raw-text, UTF-8 TXT, malformed-file, ZIP-limit, and scanned-PDF rejection fixtures.
 - [ ] **ING-03 (P1):** Add durable ingestion state transitions, retry, failure metadata, and cleanup.
-- [ ] **RAG-01 (P0):** Generate and persist versioned embeddings for chunks.
-- [ ] **RAG-02 (P0):** Implement pgvector similarity retrieval with course/material filters.
-- [ ] **RAG-03 (P1):** Add hybrid keyword/vector ranking and evaluate whether reranking improves results.
+- [x] **RAG-01 (P0):** Generate and persist versioned embeddings for chunks. Stores text-embedding-3-small model name and 1,536-dimensional vectors; validates values before atomic chunk/vector replacement.
+- [x] **RAG-02 (P0):** Implement pgvector cosine retrieval and course/material filters, with PostgreSQL full-text search as the lexical channel and bounded candidate lists.
+- [ ] **RAG-03 (P1):** Evaluate the implemented weighted reciprocal-rank-fusion hybrid baseline against a manually reviewed course-query benchmark; test whether reranking improves Recall@K, Precision@K, and MRR.
 - [ ] **RAG-04 (P1):** Build a manually reviewed query benchmark and report Recall@K, Precision@K, and MRR.
-- [ ] **RAG-05 (P1):** Return stable document/page/chunk citations in tutor responses.
+- [x] **RAG-05 (P1):** Return stable document/page/slide/chunk citations in tutor responses and display source locations beside the tutor explanation.
 
 ## Tutor, assessment, and progress
 

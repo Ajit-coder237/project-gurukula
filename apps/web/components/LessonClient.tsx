@@ -16,6 +16,9 @@ interface TutorApiResponse {
     materialId: string;
     title: string;
     snippet: string;
+    pageNumber?: number;
+    slideNumber?: number;
+    sectionLabel?: string;
   }>;
   whiteboardEvents?: WhiteboardEventInput[];
   error?: string;
@@ -223,6 +226,16 @@ export function LessonClient({ lessonId }: { lessonId: string }) {
                     <span className="ml-2 text-slate-500">
                       ({citation.chunkId})
                     </span>
+                    {citation.pageNumber ? (
+                      <span className="ml-2 text-slate-500">
+                        Page {citation.pageNumber}
+                      </span>
+                    ) : null}
+                    {citation.slideNumber ? (
+                      <span className="ml-2 text-slate-500">
+                        Slide {citation.slideNumber}
+                      </span>
+                    ) : null}
                     <p>{citation.snippet}</p>
                   </li>
                 ))}

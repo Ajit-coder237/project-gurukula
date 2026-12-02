@@ -5,6 +5,7 @@ import { prisma } from "@tutoros/db/client";
 import { retrieveCourseContext } from "@tutoros/db/retrieval";
 import type { TutorResponsePayload, WhiteboardCommand } from "@tutoros/types";
 import { whiteboardCommandSchema } from "@/lib/whiteboard/commands";
+import { createQueryEmbedding } from "@/lib/ingestion/embeddings";
 
 const tutorOutputSchema = z
   .object({
@@ -52,15 +53,28 @@ export async function tutorRespond(input: {
   });
   if (!lesson) throw new Error("Lesson not found");
 
+  let queryEmbedding: number[] | undefined;
+  try {
+    queryEmbedding = await createQueryEmbedding(input.message);
+  } catch (error) {
+    // Keep teaching available during an embeddings outage. Retrieval falls
+    // back to course-scoped PostgreSQL full-text search for this request.
+    console.warn(
+      "[tutor-retrieval] Query embedding failed; using lexical search.",
+      error instanceof Error ? error.message : "Unknown embedding error",
+    );
+  }
+
   const contexts = await retrieveCourseContext(
     lesson.courseId,
     input.message,
     5,
+    queryEmbedding,
   );
   const contextText = contexts
     .map(
       (context, index) =>
-        `[${index + 1}] (${context.chunkId}) ${context.snippet}`,
+        `[${index + 1}] (${context.chunkId}) ${context.title}${context.pageNumber ? `, page ${context.pageNumber}` : ""}${context.slideNumber ? `, slide ${context.slideNumber}` : ""}: ${context.snippet}`,
     )
     .join("\n");
 
@@ -144,6 +158,9 @@ export async function tutorRespond(input: {
       materialId: context.materialId,
       title: context.title,
       snippet: context.snippet,
+      ...(context.pageNumber ? { pageNumber: context.pageNumber } : {}),
+      ...(context.slideNumber ? { slideNumber: context.slideNumber } : {}),
+      ...(context.sectionLabel ? { sectionLabel: context.sectionLabel } : {}),
     })),
   };
 }

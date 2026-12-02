@@ -36,6 +36,9 @@ export interface SourceCitation {
   materialId: string;
   title: string;
   snippet: string;
+  pageNumber?: number;
+  slideNumber?: number;
+  sectionLabel?: string;
 }
 
 export interface TutorResponsePayload {
