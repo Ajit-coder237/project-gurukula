@@ -97,10 +97,15 @@ model CourseMaterial {
   materialType        MaterialType
   storageKey          String
   mimeType            String
+  fileSize            Int?
+  sha256              String?
+  ingestionError      String?
   ingestionStatus     IngestionStatus        @default(PENDING)
   createdAt           DateTime               @default(now())
   course              Course                 @relation(fields: [courseId], references: [id])
   chunks              Chunk[]
+
+  @@index([courseId, sha256])
 }
 
 model CourseModule {
@@ -150,10 +155,14 @@ model Chunk {
   ordinal             Int
   tokenCount          Int
   metadata            Json
+  isActive            Boolean                @default(true)
   material            CourseMaterial         @relation(fields: [materialId], references: [id])
   topic               Topic?                 @relation(fields: [topicId], references: [id])
   embeddingReference  EmbeddingReference?
   lessonMessages      LessonMessage[]
+
+  @@index([materialId, ordinal])
+  @@index([materialId, isActive])
 }
 
 model EmbeddingReference {
