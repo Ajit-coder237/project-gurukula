@@ -8,6 +8,7 @@
     "start": "next start",
     "test": "vitest run",
     "ingestion:worker": "tsx scripts/ingestion-worker.ts",
+    "retrieval:evaluate": "tsx scripts/evaluate-retrieval.ts",
     "lint": "next lint"
   },
   "dependencies": {
