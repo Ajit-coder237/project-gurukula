@@ -2,39 +2,38 @@ import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { prisma } from "@tutoros/db/client";
-import {
-  calculateIngestionRetryDelayMs,
-  claimNextIngestionJob,
-  completeIngestionJob,
-  DEFAULT_INGESTION_LEASE_MS,
-  failExhaustedExpiredIngestionJobs,
-  failIngestionJob,
-  rescheduleIngestionJob,
-  renewIngestionJobLease,
-} from "@tutoros/db/ingestion-jobs";
-import { DocumentIngestionError } from "../lib/ingestion/document-extractor";
-import { processStoredCourseMaterial } from "../lib/ingestion/process-material";
-import { synchronizeCourseIngestionStatus } from "../lib/ingestion/course-status";
-import { getPrivateObjectStore } from "../lib/storage/private-object-store";
+type PrismaSingleton = (typeof import("@tutoros/db/client"))["prisma"];
+type JobModule = typeof import("@tutoros/db/ingestion-jobs");
+type ExtractorModule = typeof import("../lib/ingestion/document-extractor");
 
-// pnpm runs this script from apps/web. Load the workspace-root .env for
-// local development; production worker services should inject secrets directly.
-const workspaceEnvPath = path.resolve(process.cwd(), "../../.env");
-if (existsSync(workspaceEnvPath)) {
-  process.loadEnvFile(workspaceEnvPath);
-}
+let prisma = undefined as unknown as PrismaSingleton;
+let calculateIngestionRetryDelayMs =
+  undefined as unknown as JobModule["calculateIngestionRetryDelayMs"];
+let claimNextIngestionJob =
+  undefined as unknown as JobModule["claimNextIngestionJob"];
+let completeIngestionJob =
+  undefined as unknown as JobModule["completeIngestionJob"];
+let defaultIngestionLeaseMs = 15 * 60 * 1000;
+let failExhaustedExpiredIngestionJobs =
+  undefined as unknown as JobModule["failExhaustedExpiredIngestionJobs"];
+let failIngestionJob = undefined as unknown as JobModule["failIngestionJob"];
+let rescheduleIngestionJob =
+  undefined as unknown as JobModule["rescheduleIngestionJob"];
+let renewIngestionJobLease =
+  undefined as unknown as JobModule["renewIngestionJobLease"];
+let DocumentIngestionError =
+  undefined as unknown as ExtractorModule["DocumentIngestionError"];
+let processStoredCourseMaterial =
+  undefined as unknown as (typeof import("../lib/ingestion/process-material"))["processStoredCourseMaterial"];
+let synchronizeCourseIngestionStatus =
+  undefined as unknown as (typeof import("../lib/ingestion/course-status"))["synchronizeCourseIngestionStatus"];
+let getPrivateObjectStore =
+  undefined as unknown as (typeof import("../lib/storage/private-object-store"))["getPrivateObjectStore"];
 
-const workerId = `${hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
-const pollIntervalMs = readPositiveInteger(
-  process.env.INGESTION_WORKER_POLL_INTERVAL_MS,
-  3_000,
-);
-const leaseMs = readPositiveInteger(
-  process.env.INGESTION_JOB_LEASE_MS,
-  DEFAULT_INGESTION_LEASE_MS,
-);
-const heartbeatIntervalMs = Math.max(10_000, Math.floor(leaseMs / 3));
+let workerId = "";
+let pollIntervalMs = 3_000;
+let leaseMs = 15 * 60 * 1000;
+let heartbeatIntervalMs = 5 * 60 * 1000;
 const orphanAgeMs = 10 * 60 * 1000;
 
 let stopping = false;
@@ -255,18 +254,71 @@ async function main() {
   console.info("[ingestion-worker] Stopping after current job.");
 }
 
-process.on("SIGINT", () => {
-  stopping = true;
-});
-process.on("SIGTERM", () => {
-  stopping = true;
-});
+async function bootstrap() {
+  // Load the root .env before importing modules that construct Prisma clients.
+  const workspaceEnvPath = path.resolve(process.cwd(), "../../.env");
+  if (existsSync(workspaceEnvPath)) {
+    process.loadEnvFile(workspaceEnvPath);
+  }
 
-main()
+  const [
+    clientModule,
+    jobModule,
+    extractorModule,
+    processorModule,
+    statusModule,
+    storageModule,
+  ] = await Promise.all([
+    import("@tutoros/db/client"),
+    import("@tutoros/db/ingestion-jobs"),
+    import("../lib/ingestion/document-extractor"),
+    import("../lib/ingestion/process-material"),
+    import("../lib/ingestion/course-status"),
+    import("../lib/storage/private-object-store"),
+  ]);
+
+  prisma = clientModule.prisma;
+  calculateIngestionRetryDelayMs = jobModule.calculateIngestionRetryDelayMs;
+  claimNextIngestionJob = jobModule.claimNextIngestionJob;
+  completeIngestionJob = jobModule.completeIngestionJob;
+  defaultIngestionLeaseMs = jobModule.DEFAULT_INGESTION_LEASE_MS;
+  failExhaustedExpiredIngestionJobs =
+    jobModule.failExhaustedExpiredIngestionJobs;
+  failIngestionJob = jobModule.failIngestionJob;
+  rescheduleIngestionJob = jobModule.rescheduleIngestionJob;
+  renewIngestionJobLease = jobModule.renewIngestionJobLease;
+  DocumentIngestionError = extractorModule.DocumentIngestionError;
+  processStoredCourseMaterial = processorModule.processStoredCourseMaterial;
+  synchronizeCourseIngestionStatus =
+    statusModule.synchronizeCourseIngestionStatus;
+  getPrivateObjectStore = storageModule.getPrivateObjectStore;
+
+  workerId = `${hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
+  pollIntervalMs = readPositiveInteger(
+    process.env.INGESTION_WORKER_POLL_INTERVAL_MS,
+    3_000,
+  );
+  leaseMs = readPositiveInteger(
+    process.env.INGESTION_JOB_LEASE_MS,
+    defaultIngestionLeaseMs,
+  );
+  heartbeatIntervalMs = Math.max(10_000, Math.floor(leaseMs / 3));
+
+  process.on("SIGINT", () => {
+    stopping = true;
+  });
+  process.on("SIGTERM", () => {
+    stopping = true;
+  });
+
+  await main();
+}
+
+void bootstrap()
   .catch((error: unknown) => {
     console.error("[ingestion-worker] Fatal error.", error);
     process.exitCode = 1;
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    if (prisma) await prisma.$disconnect();
   });

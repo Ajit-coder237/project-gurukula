@@ -179,37 +179,39 @@ export async function failExhaustedExpiredIngestionJobs(
   leaseMs = DEFAULT_INGESTION_LEASE_MS,
 ) {
   const expiredBefore = new Date(Date.now() - leaseMs);
-  const expired = await prisma.$queryRaw<
-    Array<{ materialId: string; lastError: string | null }>
-  >`
-    UPDATE "IngestionJob"
-    SET
-      "status" = 'FAILED',
-      "lockedAt" = NULL,
-      "lockedBy" = NULL,
-      "lastError" = COALESCE(
-        "lastError",
-        'The worker lease expired after the final allowed attempt.'
-      ),
-      "updatedAt" = NOW()
-    WHERE
-      "status" = 'PROCESSING'
-      AND "lockedAt" IS NOT NULL
-      AND "lockedAt" <= ${expiredBefore}
-      AND "attempts" >= "maxAttempts"
-    RETURNING "materialId", "lastError"
-  `;
+  return prisma.$transaction(async (tx) => {
+    const expired = await tx.$queryRaw<
+      Array<{ materialId: string; lastError: string | null }>
+    >`
+      UPDATE "IngestionJob"
+      SET
+        "status" = 'FAILED',
+        "lockedAt" = NULL,
+        "lockedBy" = NULL,
+        "lastError" = COALESCE(
+          "lastError",
+          'The worker lease expired after the final allowed attempt.'
+        ),
+        "updatedAt" = NOW()
+      WHERE
+        "status" = 'PROCESSING'
+        AND "lockedAt" IS NOT NULL
+        AND "lockedAt" <= ${expiredBefore}
+        AND "attempts" >= "maxAttempts"
+      RETURNING "materialId", "lastError"
+    `;
 
-  if (expired.length === 0) return 0;
+    if (expired.length === 0) return 0;
 
-  await prisma.courseMaterial.updateMany({
-    where: { id: { in: expired.map((job) => job.materialId) } },
-    data: {
-      ingestionStatus: "FAILED",
-      ingestionError:
-        "Processing stopped after the worker lease expired on the final retry.",
-    },
+    await tx.courseMaterial.updateMany({
+      where: { id: { in: expired.map((job) => job.materialId) } },
+      data: {
+        ingestionStatus: "FAILED",
+        ingestionError:
+          "Processing stopped after the worker lease expired on the final retry.",
+      },
+    });
+
+    return expired.length;
   });
-
-  return expired.length;
 }
