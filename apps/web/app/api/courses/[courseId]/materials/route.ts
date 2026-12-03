@@ -1,26 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@tutoros/db/client";
-import {
-  createProvenanceChunks,
-  replaceMaterialChunksWithEmbeddings,
-} from "@tutoros/db/ingestion";
+import { enqueueIngestionJob } from "@tutoros/db/ingestion-jobs";
 import { getOrCreateCurrentUser } from "@/lib/auth";
-import {
-  createEmbeddings,
-  EMBEDDING_DIMENSIONS,
-  EMBEDDING_MODEL,
-} from "@/lib/ingestion/embeddings";
 import {
   detectDocumentFormat,
   DocumentIngestionError,
-  extractDocument,
   MAX_UPLOAD_BYTES,
 } from "@/lib/ingestion/document-extractor";
+import { synchronizeCourseIngestionStatus } from "@/lib/ingestion/course-status";
 import { getPrivateObjectStore } from "@/lib/storage/private-object-store";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
 
 const materialTypeSchema = z.enum([
   "SYLLABUS",
@@ -59,37 +50,6 @@ function safeDocumentTitle(filename: string) {
     .slice(0, 180);
 
   return normalized || "course-material";
-}
-
-async function synchronizeCourseIngestionStatus(courseId: string) {
-  const materials = await prisma.courseMaterial.findMany({
-    where: { courseId },
-    select: { ingestionStatus: true },
-  });
-
-  let status: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" = "PENDING";
-  if (
-    materials.some(
-      (material) =>
-        material.ingestionStatus === "PENDING" ||
-        material.ingestionStatus === "PROCESSING",
-    )
-  ) {
-    status = "PROCESSING";
-  } else if (
-    materials.some((material) => material.ingestionStatus === "COMPLETED")
-  ) {
-    status = "COMPLETED";
-  } else if (
-    materials.some((material) => material.ingestionStatus === "FAILED")
-  ) {
-    status = "FAILED";
-  }
-
-  await prisma.course.update({
-    where: { id: courseId },
-    data: { ingestionStatus: status },
-  });
 }
 
 export async function POST(
@@ -181,7 +141,7 @@ export async function POST(
       format;
 
     const materialType = materialTypeSchema.safeParse(form.get("materialType"));
-    const record = await prisma.courseMaterial.create({
+    await prisma.courseMaterial.create({
       data: {
         id: materialId,
         courseId: course.id,
@@ -205,40 +165,11 @@ export async function POST(
       sha256,
     });
 
-    await prisma.courseMaterial.update({
-      where: { id: record.id },
-      data: { ingestionStatus: "PROCESSING", ingestionError: null },
-    });
-    await synchronizeCourseIngestionStatus(course.id);
+    // Persist the durable job only after the private object is safely stored.
+    // If enqueueing fails, the catch block removes the object and marks the
+    // material failed so an orphan cannot silently remain searchable.
+    const job = await enqueueIngestionJob(materialId);
 
-    const extraction = await extractDocument(bytes, format);
-    const preparedChunks = createProvenanceChunks(extraction.sections);
-    if (preparedChunks.length === 0) {
-      throw new DocumentIngestionError(
-        "No usable text chunks could be created from this document.",
-        "NO_EXTRACTABLE_TEXT",
-      );
-    }
-    if (preparedChunks.length > 2_000) {
-      throw new DocumentIngestionError(
-        "This document creates too many chunks for one upload. Split it into smaller files.",
-        "EXTRACTED_TEXT_LIMIT",
-      );
-    }
-
-    const vectors = await createEmbeddings(
-      preparedChunks.map((chunk) => chunk.content),
-    );
-    const chunks = await replaceMaterialChunksWithEmbeddings(
-      record.id,
-      preparedChunks,
-      vectors,
-      EMBEDDING_MODEL,
-      EMBEDDING_DIMENSIONS,
-    );
-
-    // The document, active chunks, and vectors were marked COMPLETED in
-    // the same transaction. Course-level aggregate status is best-effort.
     await synchronizeCourseIngestionStatus(course.id).catch((statusError) => {
       console.warn(
         "[course-material-ingestion] Unable to refresh course status.",
@@ -248,27 +179,22 @@ export async function POST(
 
     return Response.json(
       {
-        materialId: record.id,
+        materialId,
+        jobId: job.id,
         title,
         format,
-        ingestionStatus: "COMPLETED",
-        sourceSectionCount: extraction.sections.length,
-        extractedCharacters: extraction.extractedCharacters,
-        chunkCount: chunks.length,
-        embeddingModel: EMBEDDING_MODEL,
-        embeddingDimensions: EMBEDDING_DIMENSIONS,
+        ingestionStatus: "PROCESSING",
+        jobStatus: job.status,
       },
-      { status: 201 },
+      { status: 202 },
     );
   } catch (error) {
     const message =
       error instanceof DocumentIngestionError
         ? error.message
-        : "Document processing failed. Check the server logs and retry the upload.";
+        : "The upload could not be scheduled for processing. Please try again.";
 
     if (materialId) {
-      // Chunk/vector replacement is transactional, so a failed operation
-      // leaves the previous active index untouched.
       await prisma.courseMaterial
         .updateMany({
           where: { id: materialId, course: { userId: user.id } },
@@ -281,13 +207,41 @@ export async function POST(
       await synchronizeCourseIngestionStatus(course.id).catch(() => undefined);
     }
 
-    console.error("[course-material-ingestion]", {
+    if (storageKey) {
+      await getPrivateObjectStore()
+        .delete(storageKey)
+        .catch(async (storageError) => {
+          // Leave an explicit cleanup marker for the worker sweeper. Do not
+          // sweep every historical FAILED material: older sync-ingestion
+          // failures may still have source files retained for manual retry.
+          await prisma.courseMaterial
+            .updateMany({
+              where: {
+                id: materialId,
+                ingestionStatus: "FAILED",
+                ingestionJob: null,
+              },
+              data: { ingestionError: "ORPHAN_CLEANUP_PENDING" },
+            })
+            .catch(() => undefined);
+
+          console.error("[course-material-ingestion] Upload cleanup failed.", {
+            materialId,
+            error:
+              storageError instanceof Error
+                ? storageError.message
+                : "Unknown error",
+          });
+        });
+    }
+
+    console.error("[course-material-ingestion] Unable to enqueue upload.", {
       courseId: course.id,
       materialId,
       code:
         error instanceof DocumentIngestionError
           ? error.code
-          : "PROCESSING_FAILED",
+          : "UPLOAD_ENQUEUE_FAILED",
       error: error instanceof Error ? error.message : "Unknown error",
     });
 

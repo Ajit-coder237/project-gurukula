@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const STATUS_POLL_INTERVAL_MS = 5_000;
+const STATUS_POLL_TIMEOUT_MS = 10 * 60 * 1000;
 
 const MATERIAL_TYPES = [
   { value: "SYLLABUS", label: "Syllabus" },
@@ -17,9 +19,15 @@ const MATERIAL_TYPES = [
 interface UploadResponse {
   materialId?: string;
   title?: string;
-  chunkCount?: number;
-  extractedCharacters?: number;
+  jobId?: string;
+  ingestionStatus?: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
   error?: string;
+}
+
+interface MaterialStatusResponse {
+  ingestionStatus: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
+  ingestionError: string | null;
+  activeChunkCount: number;
 }
 
 export function CourseMaterialsUpload({ courseId }: { courseId: string }) {
@@ -29,6 +37,59 @@ export function CourseMaterialsUpload({ courseId }: { courseId: string }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+
+  async function monitorProcessing(materialId: string, title: string) {
+    const deadline = Date.now() + STATUS_POLL_TIMEOUT_MS;
+    const statusUrl =
+      "/api/courses/" +
+      encodeURIComponent(courseId) +
+      "/materials/" +
+      encodeURIComponent(materialId);
+
+    while (Date.now() < deadline) {
+      await new Promise((resolve) =>
+        window.setTimeout(resolve, STATUS_POLL_INTERVAL_MS),
+      );
+
+      try {
+        const response = await fetch(statusUrl, { cache: "no-store" });
+        if (!response.ok) break;
+
+        const payload = (await response.json()) as MaterialStatusResponse;
+        if (payload.ingestionStatus === "COMPLETED") {
+          setStatus(
+            "Indexed " +
+              title +
+              ": " +
+              payload.activeChunkCount +
+              " searchable chunks are ready.",
+          );
+          router.refresh();
+          return;
+        }
+
+        if (payload.ingestionStatus === "FAILED") {
+          setStatus("");
+          setError(
+            payload.ingestionError ??
+              "The document could not be processed. You can upload it again.",
+          );
+          router.refresh();
+          return;
+        }
+      } catch {
+        // Processing continues independently if this page temporarily loses
+        // its connection. The course page shows the durable server-side state.
+        break;
+      }
+    }
+
+    setStatus(
+      title +
+        " is still processing in the background. You can leave this page and check its status later.",
+    );
+    router.refresh();
+  }
 
   async function uploadDocument(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,9 +102,7 @@ export function CourseMaterialsUpload({ courseId }: { courseId: string }) {
 
     setBusy(true);
     setError("");
-    setStatus(
-      "Uploading, extracting pages/slides, and creating search embeddings…",
-    );
+    setStatus("Uploading the document to private storage…");
 
     try {
       const form = new FormData();
@@ -57,17 +116,12 @@ export function CourseMaterialsUpload({ courseId }: { courseId: string }) {
       const payload = (await response.json()) as UploadResponse;
 
       if (!response.ok) {
-        throw new Error(
-          payload.error ?? "The document could not be processed.",
-        );
+        throw new Error(payload.error ?? "The document could not be uploaded.");
       }
 
+      const title = payload.title ?? file.name;
       setStatus(
-        "Added " +
-          (payload.title ?? file.name) +
-          " · " +
-          (payload.chunkCount ?? 0) +
-          " searchable chunks created.",
+        "Uploaded " + title + ". Gurukula is processing it in the background.",
       );
       setFile(null);
       const input = document.getElementById(
@@ -75,6 +129,10 @@ export function CourseMaterialsUpload({ courseId }: { courseId: string }) {
       ) as HTMLInputElement | null;
       if (input) input.value = "";
       router.refresh();
+
+      if (payload.materialId) {
+        void monitorProcessing(payload.materialId, title);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Upload failed.");
       setStatus("");
@@ -87,9 +145,9 @@ export function CourseMaterialsUpload({ courseId }: { courseId: string }) {
     <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
       <h2 className="text-lg font-semibold">Course materials</h2>
       <p className="mt-1 text-sm text-slate-400">
-        Add a syllabus, textbook, class notes, or lecture slides. Gurukula will
-        extract the text, preserve page/slide references, and index it for
-        course questions.
+        Add a syllabus, textbook, class notes, or lecture slides. Gurukula
+        extracts the text, preserves page/slide references, and indexes it for
+        course questions in the background.
       </p>
 
       <form
@@ -147,7 +205,7 @@ export function CourseMaterialsUpload({ courseId }: { courseId: string }) {
           disabled={busy || !file}
           className="rounded-md bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? "Processing…" : "Upload material"}
+          {busy ? "Uploading…" : "Upload material"}
         </button>
       </form>
 

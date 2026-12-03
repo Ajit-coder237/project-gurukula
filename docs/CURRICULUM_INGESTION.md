@@ -44,13 +44,15 @@ Block public access on the bucket and grant the application role only the object
 
 ## Ingestion lifecycle
 
-A successful upload creates a CourseMaterial row in PENDING, stores the original privately, and advances it to PROCESSING. The server extracts source sections, chunks each section independently, obtains embeddings, and then commits the replacement chunks and vectors in one database transaction. Only after that transaction succeeds is the material marked COMPLETED.
+A successful upload creates a CourseMaterial row in PENDING, stores the original in private object storage, and inserts one durable IngestionJob row. The upload API returns HTTP 202 after storage and queue persistence; document extraction and embedding generation do not run inside the request. The independent worker reads the stored object, verifies its size and SHA-256 digest, extracts source sections, chunks each section independently, obtains embeddings, and atomically replaces the active chunks and vectors. Only after that database transaction succeeds is the material marked COMPLETED.
 
-On failure, the material is marked FAILED with a bounded error message. Re-uploading an identical file is blocked while an earlier copy is PENDING, PROCESSING, or COMPLETED; a failed upload can be retried. The material's previous searchable chunk set is retained if a replacement embedding operation fails.
+The worker claims jobs with PostgreSQL row locking and SKIP LOCKED, records an owner and lease timestamp, and renews the lease while processing. Jobs have a bounded attempt count and exponential retry delay (1, 2, 4, 8 seconds, capped at 5 minutes). A worker restart makes expired leases eligible for another attempt. Jobs that exhaust their attempts become FAILED with bounded error metadata; the course aggregate status is refreshed after each terminal or retry transition.
 
-The original object is stored before extraction so it remains available for later retry or an administrative repair workflow. Re-ingestion marks the prior searchable chunks inactive and removes their vectors, but retains the chunk rows so historical lesson-message citations remain valid. Retrieval queries only active chunks.
+An old PENDING upload without a corresponding job is treated as an enqueue orphan after a 10-minute safety window. The worker removes its private object and marks the material FAILED so the learner can upload it again. If the API fails to persist a job after storing the object, it immediately attempts to remove that object and records a bounded failure. Re-uploading an identical file is blocked while an earlier copy is PENDING, PROCESSING, or COMPLETED; a failed upload can be retried.
 
-Orphan-object cleanup and a durable background ingestion queue are follow-up operations work; this release performs ingestion synchronously in the Next.js Node route.
+The original object remains stored after normal processing so it is available for later retry or an administrative repair workflow. Re-ingestion marks the prior searchable chunks inactive and removes their vectors, but retains the chunk rows so historical lesson-message citations remain valid. Retrieval queries only active chunks.
+
+The course page shows the durable material state and polls the owner-scoped status endpoint after an upload. The page can be closed while processing continues; on return, the material list reads the persisted server-side state.
 
 ## Chunking and embeddings
 
@@ -85,3 +87,24 @@ Unit tests cover:
 - Reciprocal-rank fusion and metadata retention.
 
 The tests use generated in-memory fixtures and do not require a database or OpenAI credentials. A live S3-compatible storage round-trip, real OpenAI embedding request, database migration against a clean production-like PostgreSQL instance, OCR, and the full sign-in-to-tutor browser journey are not claimed by these tests.
+
+## Worker operations
+
+Run the worker as a separate long-lived process from the Next.js web service:
+
+```bash
+pnpm --filter @tutoros/web ingestion:worker
+```
+
+The worker and web service must share the same `DATABASE_URL`, `OPENAI_API_KEY`, and private object-store configuration. Run the Prisma schema migration before starting either process. The worker polls every 3 seconds by default, processes one job at a time per process, and supports horizontal scaling through PostgreSQL's SKIP LOCKED queue. Configure at least one worker in every environment that accepts uploads; otherwise materials remain in PROCESSING.
+
+Optional tuning variables:
+
+- `INGESTION_WORKER_POLL_INTERVAL_MS` (default `3000`)
+- `INGESTION_JOB_LEASE_MS` (default `900000`, 15 minutes)
+
+The worker renews its lease every third of the lease duration and finishes its current job before graceful shutdown on SIGINT/SIGTERM. A worker that is terminated without cleanup can have its job reclaimed after the lease expires.
+
+The migration adds `IngestionJob` and its indexes. This repository still has an incomplete historical migration baseline: the original init migration only enables pgvector, and some environments may have provisioned the main schema with Prisma db push. Review the target database's `_prisma_migrations` history and validate the migration against a production-like PostgreSQL clone before rollout; do not assume the SQL migration alone creates the full application schema.
+
+The automated tests in this change use mocks and in-memory fixtures. They do not establish live PostgreSQL SKIP LOCKED behavior, multi-process concurrency, worker crash/restart recovery, a real OpenAI request, or an S3-compatible production-storage round trip. Those checks should be completed in staging before enabling uploads for real course content.

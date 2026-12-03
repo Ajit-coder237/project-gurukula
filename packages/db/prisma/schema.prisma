@@ -25,6 +25,13 @@ enum IngestionStatus {
   FAILED
 }
 
+enum IngestionJobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
 enum CourseLevel {
   SCHOOL
   UNDERGRADUATE
@@ -104,8 +111,28 @@ model CourseMaterial {
   createdAt           DateTime               @default(now())
   course              Course                 @relation(fields: [courseId], references: [id])
   chunks              Chunk[]
+  ingestionJob        IngestionJob?
 
   @@index([courseId, sha256])
+}
+
+model IngestionJob {
+  id           String             @id @default(cuid())
+  materialId   String             @unique
+  status       IngestionJobStatus @default(QUEUED)
+  attempts     Int                @default(0)
+  maxAttempts  Int                @default(4)
+  runAt        DateTime           @default(now())
+  lockedAt     DateTime?
+  lockedBy     String?
+  lastError    String?
+  completedAt  DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  material     CourseMaterial     @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt, createdAt])
+  @@index([status, lockedAt])
 }
 
 model CourseModule {
