@@ -1,5 +1,4 @@
 import OpenAI from "openai";
-import { z } from "zod";
 import { buildTutorSystemPrompt } from "@tutoros/ai";
 import { prisma } from "@tutoros/db/client";
 import { retrieveCourseContext } from "@tutoros/db/retrieval";
@@ -7,15 +6,16 @@ import type { TutorResponsePayload, WhiteboardCommand } from "@tutoros/types";
 import { whiteboardCommandSchema } from "@/lib/whiteboard/commands";
 import { createQueryEmbedding } from "@/lib/ingestion/embeddings";
 import type { TutorHistoryMessage } from "@/lib/conversation-history";
-
-const tutorOutputSchema = z
-  .object({
-    answer: z.string().trim().min(1),
-    checkForUnderstanding: z.string().trim().min(1),
-    practiceTask: z.string().trim().min(1),
-    whiteboardActions: z.array(z.unknown()).max(8),
-  })
-  .strict();
+import {
+  discloseInsufficientEvidence,
+  extractTutorRefusal,
+  isTutorTimeout,
+  parseTutorOutput,
+  TutorConfigurationError,
+  TutorProviderError,
+  TutorRefusalError,
+  TutorTimeoutError,
+} from "@/lib/tutor-response";
 
 const whiteboardCommandTypes = [
   "write_text",
@@ -48,7 +48,7 @@ export async function tutorRespond(input: {
   conversationHistory?: TutorHistoryMessage[];
 }): Promise<TutorResponsePayload> {
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error("The tutor service is not configured");
+  if (!apiKey) throw new TutorConfigurationError();
 
   const lesson = await prisma.lesson.findUnique({
     where: { id: input.lessonId },
@@ -87,66 +87,75 @@ export async function tutorRespond(input: {
       content: turn.content.slice(0, 4_000),
     }));
 
-  const client = new OpenAI({ apiKey });
-  const response = await client.responses.create({
-    model: "gpt-4.1-mini",
-    input: [
-      {
-        role: "system",
-        content: buildTutorSystemPrompt(
-          input.teachingMode,
-          input.explanationStyle,
-        ),
-      },
-      ...conversation,
-      {
-        role: "user",
-        content: `Course evidence retrieved for this question:\n${contextText || "(No course evidence was retrieved.)"}\n\nCurrent student message: ${input.message}`,
-      },
-    ],
-    text: {
-      format: {
-        type: "json_schema",
-        name: "tutor_response",
-        strict: false,
-        schema: {
-          type: "object",
-          properties: {
-            answer: { type: "string" },
-            checkForUnderstanding: { type: "string" },
-            practiceTask: { type: "string" },
-            whiteboardActions: {
-              type: "array",
-              maxItems: 8,
-              items: {
-                type: "object",
-                properties: {
-                  version: { type: "integer", enum: [1] },
-                  type: { type: "string", enum: whiteboardCommandTypes },
-                  payload: { type: "object", additionalProperties: true },
+  const client = new OpenAI({ apiKey, timeout: 45_000, maxRetries: 1 });
+  let response;
+  try {
+    response = await client.responses.create({
+      model: "gpt-4.1-mini",
+      input: [
+        {
+          role: "system",
+          content: buildTutorSystemPrompt(
+            input.teachingMode,
+            input.explanationStyle,
+          ),
+        },
+        ...conversation,
+        {
+          role: "user",
+          content: [
+            `Course evidence retrieved for this question:\n${contextText || "(No course evidence was retrieved.)"}`,
+            `Evidence status: ${contexts.length > 0 ? "course material was retrieved; use only what it supports" : "no course evidence was retrieved; disclose this and label any explanation as general guidance"}.`,
+            `Current student message: ${input.message}`,
+          ].join("\n\n"),
+        },
+      ],
+      text: {
+        format: {
+          type: "json_schema",
+          name: "tutor_response",
+          // Whiteboard payloads are command-specific; Zod validation below
+          // enforces the runtime contract for each action.
+          strict: false,
+          schema: {
+            type: "object",
+            properties: {
+              answer: { type: "string" },
+              checkForUnderstanding: { type: "string" },
+              practiceTask: { type: "string" },
+              whiteboardActions: {
+                type: "array",
+                maxItems: 8,
+                items: {
+                  type: "object",
+                  properties: {
+                    version: { type: "integer", enum: [1] },
+                    type: { type: "string", enum: whiteboardCommandTypes },
+                    payload: { type: "object", additionalProperties: true },
+                  },
+                  required: ["version", "type", "payload"],
+                  additionalProperties: false,
                 },
-                required: ["version", "type", "payload"],
-                additionalProperties: false,
               },
             },
+            required: [
+              "answer",
+              "checkForUnderstanding",
+              "practiceTask",
+              "whiteboardActions",
+            ],
+            additionalProperties: false,
           },
-          required: [
-            "answer",
-            "checkForUnderstanding",
-            "practiceTask",
-            "whiteboardActions",
-          ],
-          additionalProperties: false,
         },
       },
-    },
-  });
-
-  if (!response.output_text) {
-    throw new Error("The tutor returned an empty response");
+    });
+  } catch (error) {
+    if (isTutorTimeout(error)) throw new TutorTimeoutError();
+    throw new TutorProviderError();
   }
 
-  const parsed = tutorOutputSchema.parse(JSON.parse(response.output_text));
+  if (extractTutorRefusal(response.output)) throw new TutorRefusalError();
+  const parsed = parseTutorOutput(response.output_text);
   const whiteboardActions: WhiteboardCommand[] = parsed.whiteboardActions
     .flatMap((action) => {
       const validated = whiteboardCommandSchema.safeParse(action);
@@ -159,7 +168,7 @@ export async function tutorRespond(input: {
   // supply verified evidence to the mastery service.
 
   return {
-    answer: parsed.answer,
+    answer: discloseInsufficientEvidence(parsed.answer, contexts.length),
     checkForUnderstanding: parsed.checkForUnderstanding,
     practiceTask: parsed.practiceTask,
     whiteboardActions,

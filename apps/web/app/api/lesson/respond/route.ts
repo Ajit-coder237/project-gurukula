@@ -4,6 +4,13 @@ import { tutorMessageSchema } from "@/lib/validation";
 import { tutorRespond } from "@/lib/tutorEngine";
 import { getOrCreateCurrentUser } from "@/lib/auth";
 import { toTutorHistory } from "@/lib/conversation-history";
+import {
+  TutorConfigurationError,
+  TutorOutputError,
+  TutorProviderError,
+  TutorRefusalError,
+  TutorTimeoutError,
+} from "@/lib/tutor-response";
 
 export async function POST(req: Request) {
   const user = await getOrCreateCurrentUser();
@@ -124,13 +131,25 @@ export async function POST(req: Request) {
       );
     }
 
+    if (error instanceof TutorRefusalError) {
+      return Response.json({ error: error.message }, { status: 422 });
+    }
+    if (error instanceof TutorTimeoutError) {
+      return Response.json({ error: error.message }, { status: 504 });
+    }
+    if (error instanceof TutorConfigurationError) {
+      return Response.json({ error: error.message }, { status: 503 });
+    }
+    if (
+      error instanceof TutorOutputError ||
+      error instanceof TutorProviderError
+    ) {
+      return Response.json({ error: error.message }, { status: 502 });
+    }
+
+    // Do not expose provider, database, or infrastructure exception details.
     return Response.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to process tutor request",
-      },
+      { error: "Unable to process tutor request. Please try again." },
       { status: 500 },
     );
   }

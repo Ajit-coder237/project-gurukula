@@ -34,8 +34,8 @@ This backlog translates the repository review into small, testable engineering t
 ## Tutor, assessment, and progress
 
 - [x] **TUTOR-01 (P1):** Persist and load lesson conversation history. The lesson page restores the latest 40 student/tutor messages with source citations; the server supplies up to 12 bounded prior turns to the tutor model, scoped to the authenticated lesson. Unit tests cover role mapping, chronological order, history limits, message truncation, and exclusion of system/tool records.
-- [ ] **TUTOR-02 (P1):** Validate structured tutor responses and handle refusals, malformed output, timeouts, and provider errors.
-- [ ] **TUTOR-03 (P1):** Ensure tutor answers are grounded in retrieved course context and explicitly disclose insufficient evidence.
+- [x] **TUTOR-02 (P1):** Validate structured tutor responses before persistence; detect provider refusals; bound provider requests to 45 seconds with one retry; map timeout, configuration, provider, refusal, and malformed-output failures to safe HTTP responses. Added unit tests for valid/invalid output, refusal detection, and timeout classification.
+- [ ] **TUTOR-03 (P1):** Ensure tutor answers are grounded in retrieved course context and explicitly disclose insufficient evidence. The tutor now treats uploaded chunks as untrusted evidence (not instructions), and a deterministic notice is added when retrieval returns zero chunks. Still needs a validated relevance/sufficiency gate for unrelated low-confidence chunks and a reviewed benchmark before completion.
 - [ ] **QUIZ-01 (P1):** Add quiz-generation tests and ensure answer keys are never returned in student-facing quiz payloads.
 - [ ] **QUIZ-02 (P1):** Implement server-side grading and quiz-attempt persistence.
 - [ ] **MAST-01 (P1):** Replace fixed mastery increments with assessment- and interaction-based evidence.
