@@ -23,11 +23,12 @@ This backlog translates the repository review into small, testable engineering t
 
 - [x] **ING-01 (P0):** Add authenticated file upload and object storage abstraction. Verified owner-scoped multipart uploads, MIME/signature checks, 10 MiB limit, SHA-256 duplicate detection, private S3-compatible storage, and a git-ignored local development adapter.
 - [x] **ING-02 (P0):** Extract PDF, DOCX, PPTX, and TXT with page/slide provenance. Verified PDF page, PPTX slide-order, DOCX raw-text, UTF-8 TXT, malformed-file, ZIP-limit, and scanned-PDF rejection fixtures.
-- [x] **ING-03 (P1):** Add a PostgreSQL-backed ingestion queue, atomic SKIP LOCKED claims, worker leases/heartbeats, bounded exponential retries, terminal failure metadata, and stale upload cleanup. Unit tests cover retry bounds and atomic claim query construction; live PostgreSQL worker-restart and multi-worker concurrency tests remain an operational verification item.
+- [x] **ING-03 (P1):** Add a PostgreSQL-backed ingestion queue, atomic SKIP LOCKED claims, worker leases/heartbeats, bounded exponential retries, terminal failure metadata, and stale upload cleanup. An opt-in disposable-schema integration runner covers concurrent unique claims, empty-queue behavior, lease reclaim/ownership, completion, and exhausted-attempt failure. It was not executed in this environment because no PostgreSQL service or DATABASE_URL was configured; run it against a disposable PostgreSQL database before production rollout.
 - [x] **RAG-01 (P0):** Generate and persist versioned embeddings for chunks. Stores text-embedding-3-small model name and 1,536-dimensional vectors; validates values before atomic chunk/vector replacement.
 - [x] **RAG-02 (P0):** Implement pgvector cosine retrieval and course/material filters, with PostgreSQL full-text search as the lexical channel and bounded candidate lists.
-- [ ] **RAG-03 (P1):** Evaluate the implemented weighted reciprocal-rank-fusion hybrid baseline against a manually reviewed course-query benchmark; test whether reranking improves Recall@K, Precision@K, and MRR.
-- [ ] **RAG-04 (P1):** Build a manually reviewed query benchmark and report Recall@K, Precision@K, and MRR.
+- [ ] **RAG-03 (P1):** Run the reviewed benchmark against the weighted reciprocal-rank-fusion baseline; compare reranking using the same query set and report quality, latency, and cost. The evaluation runner is implemented; no scored human-reviewed production benchmark has been run yet.
+- [ ] **RAG-04 (P1):** Complete a manually reviewed bilingual/course-query benchmark and publish Recall@K, Precision@K, MRR, and citation-source accuracy. An evaluation schema/template and executable runner are available.
+- [x] **RAG-06 (P1):** Add offline, tested retrieval metric calculations and a read-only runner that evaluates the real course retriever against reviewed gold chunk/source labels.
 - [x] **RAG-05 (P1):** Return stable document/page/slide/chunk citations in tutor responses and display source locations beside the tutor explanation.
 
 ## Tutor, assessment, and progress
