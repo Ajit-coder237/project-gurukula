@@ -44,6 +44,28 @@ describe("student-facing quiz projection", () => {
     expect(JSON.stringify(quiz)).not.toContain("The correct answer");
   });
 
+  it("rejects malformed options JSON instead of forwarding nested server data", () => {
+    const quiz = toStudentQuiz({
+      id: "quiz-3",
+      courseId: "course-1",
+      topicId: null,
+      title: "Malformed quiz",
+      createdAt: new Date("2026-12-04T12:00:00.000Z"),
+      questions: [
+        {
+          id: "question-3",
+          prompt: "Choose an answer",
+          questionType: "MCQ",
+          options: { answerKey: "secret", choices: ["A", "B"] },
+          orderIndex: 0,
+        },
+      ],
+    });
+
+    expect(quiz.questions[0]?.options).toBeNull();
+    expect(JSON.stringify(quiz)).not.toContain("answerKey");
+  });
+
   it("does not expose unexpected server-only fields on the quiz record", () => {
     const quiz = toStudentQuiz({
       id: "quiz-2",
