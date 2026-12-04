@@ -2,7 +2,7 @@ export interface StudentQuizQuestion {
   id: string;
   prompt: string;
   questionType: string;
-  options: unknown;
+  options: string[] | null;
   orderIndex: number;
 }
 
@@ -15,7 +15,12 @@ export interface StudentQuizPayload {
   questions: StudentQuizQuestion[];
 }
 
-type QuizQuestionRecord = StudentQuizQuestion & {
+type QuizQuestionRecord = {
+  id: string;
+  prompt: string;
+  questionType: string;
+  options: unknown;
+  orderIndex: number;
   answerKey?: unknown;
   explanation?: unknown;
 };
@@ -29,6 +34,14 @@ type QuizRecord = {
   generatedByLessonId?: string | null;
   questions: QuizQuestionRecord[];
 };
+
+function toStudentOptions(options: unknown): string[] | null {
+  if (!Array.isArray(options)) return null;
+  if (!options.every((option): option is string => typeof option === "string")) {
+    return null;
+  }
+  return options;
+}
 
 /**
  * Explicit allow-list for student-facing quiz data. Answer keys and grading
@@ -45,7 +58,7 @@ export function toStudentQuiz(quiz: QuizRecord): StudentQuizPayload {
       id: question.id,
       prompt: question.prompt,
       questionType: question.questionType,
-      options: question.options,
+      options: toStudentOptions(question.options),
       orderIndex: question.orderIndex,
     })),
   };
