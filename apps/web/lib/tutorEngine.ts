@@ -6,6 +6,7 @@ import { retrieveCourseContext } from "@tutoros/db/retrieval";
 import type { TutorResponsePayload, WhiteboardCommand } from "@tutoros/types";
 import { whiteboardCommandSchema } from "@/lib/whiteboard/commands";
 import { createQueryEmbedding } from "@/lib/ingestion/embeddings";
+import type { TutorHistoryMessage } from "@/lib/conversation-history";
 
 const tutorOutputSchema = z
   .object({
@@ -44,6 +45,7 @@ export async function tutorRespond(input: {
     | "exam_focused"
     | "intuitive"
     | "formal_proof";
+  conversationHistory?: TutorHistoryMessage[];
 }): Promise<TutorResponsePayload> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("The tutor service is not configured");
@@ -78,6 +80,13 @@ export async function tutorRespond(input: {
     )
     .join("\n");
 
+  const conversation = (input.conversationHistory ?? [])
+    .slice(-12)
+    .map((turn) => ({
+      role: turn.role,
+      content: turn.content.slice(0, 4_000),
+    }));
+
   const client = new OpenAI({ apiKey });
   const response = await client.responses.create({
     model: "gpt-4.1-mini",
@@ -89,9 +98,10 @@ export async function tutorRespond(input: {
           input.explanationStyle,
         ),
       },
+      ...conversation,
       {
         role: "user",
-        content: `Course chunks:\n${contextText || "(No course evidence was retrieved.)"}\n\nStudent: ${input.message}`,
+        content: `Course evidence retrieved for this question:\n${contextText || "(No course evidence was retrieved.)"}\n\nCurrent student message: ${input.message}`,
       },
     ],
     text: {

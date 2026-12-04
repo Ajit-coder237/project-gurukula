@@ -1,25 +1,23 @@
 "use client";
 
 import { Tldraw, type Editor } from "@tldraw/tldraw";
+import type { SourceCitation } from "@tutoros/types";
 import { useCallback, useEffect, useState } from "react";
 import {
   applyWhiteboardEvents,
   type WhiteboardEventInput,
 } from "@/lib/whiteboard/commands";
 
+export interface LessonConversationMessage {
+  id: string;
+  role: "STUDENT" | "TUTOR";
+  content: string;
+  citations: SourceCitation[];
+  createdAt: string;
+}
+
 interface TutorApiResponse {
-  answer?: string;
-  checkForUnderstanding?: string;
-  practiceTask?: string;
-  citations?: Array<{
-    chunkId: string;
-    materialId: string;
-    title: string;
-    snippet: string;
-    pageNumber?: number;
-    slideNumber?: number;
-    sectionLabel?: string;
-  }>;
+  messages?: LessonConversationMessage[];
   whiteboardEvents?: WhiteboardEventInput[];
   error?: string;
 }
@@ -28,13 +26,16 @@ interface WhiteboardHistoryResponse {
   events: WhiteboardEventInput[];
 }
 
-export function LessonClient({ lessonId }: { lessonId: string }) {
+export function LessonClient({
+  lessonId,
+  initialMessages,
+}: {
+  lessonId: string;
+  initialMessages: LessonConversationMessage[];
+}) {
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [message, setMessage] = useState("Explain limits intuitively");
-  const [answer, setAnswer] = useState("Ask a question to begin tutoring.");
-  const [checkForUnderstanding, setCheckForUnderstanding] = useState("");
-  const [practiceTask, setPracticeTask] = useState("");
-  const [citations, setCitations] = useState<TutorApiResponse["citations"]>([]);
+  const [message, setMessage] = useState("");
+  const [messages, setMessages] = useState(initialMessages);
   const [busy, setBusy] = useState(false);
   const [boardReady, setBoardReady] = useState(false);
   const [boardStatus, setBoardStatus] = useState("Connecting to lesson board…");
@@ -106,10 +107,10 @@ export function LessonClient({ lessonId }: { lessonId: string }) {
       if (!response.ok)
         throw new Error(payload.error ?? "The tutor could not answer");
 
-      setAnswer(payload.answer ?? "The tutor returned no explanation.");
-      setCheckForUnderstanding(payload.checkForUnderstanding ?? "");
-      setPracticeTask(payload.practiceTask ?? "");
-      setCitations(payload.citations ?? []);
+      if (payload.messages?.length) {
+        setMessages((current) => [...current, ...payload.messages!].slice(-40));
+      }
+      setMessage("");
 
       const events = payload.whiteboardEvents ?? [];
       if (events.length > 0) {
@@ -138,9 +139,81 @@ export function LessonClient({ lessonId }: { lessonId: string }) {
           </p>
           <h1 className="mt-2 text-xl font-semibold">Lesson conversation</h1>
           <p className="mt-1 text-sm text-slate-400">
-            Ask a question. The tutor can explain, check understanding and draw
-            on the board.
+            Your teacher remembers earlier turns in this lesson and builds on
+            the course material you have uploaded.
           </p>
+        </div>
+
+        <div
+          className="mt-5 max-h-[min(48vh,560px)] flex-1 space-y-4 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/80 p-3"
+          aria-live="polite"
+          aria-label="Saved lesson conversation"
+        >
+          {messages.length === 0 ? (
+            <p className="p-3 text-sm text-slate-500">
+              Your lesson is ready. Ask your first question to begin.
+            </p>
+          ) : (
+            messages.map((turn) => (
+              <article
+                key={turn.id}
+                className={`rounded-lg p-3 ${turn.role === "STUDENT" ? "ml-5 bg-slate-800/80" : "mr-3 border border-slate-800 bg-slate-900/80"}`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-300">
+                    {turn.role === "STUDENT" ? "You" : "Gurukula teacher"}
+                  </h2>
+                  <time
+                    className="text-[10px] text-slate-500"
+                    dateTime={turn.createdAt}
+                  >
+                    {new Date(turn.createdAt).toLocaleString()}
+                  </time>
+                </div>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-100">
+                  {turn.content}
+                </p>
+                {turn.citations.length > 0 ? (
+                  <div className="mt-3 border-t border-slate-700 pt-2">
+                    <h3 className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      Course evidence
+                    </h3>
+                    <ul className="mt-2 space-y-2">
+                      {turn.citations.map((citation) => (
+                        <li
+                          key={citation.chunkId}
+                          className="text-xs leading-5 text-slate-400"
+                        >
+                          <span className="font-medium text-slate-300">
+                            {citation.title}
+                          </span>
+                          {citation.pageNumber ? (
+                            <span className="ml-2">
+                              Page {citation.pageNumber}
+                            </span>
+                          ) : null}
+                          {citation.slideNumber ? (
+                            <span className="ml-2">
+                              Slide {citation.slideNumber}
+                            </span>
+                          ) : null}
+                          <p>{citation.snippet}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </article>
+            ))
+          )}
+          {busy ? (
+            <p
+              className="mr-3 rounded-lg border border-brand-900/60 bg-brand-950/30 p-3 text-sm text-brand-200"
+              role="status"
+            >
+              Your teacher is thinking…
+            </p>
+          ) : null}
         </div>
 
         <label
@@ -161,12 +234,17 @@ export function LessonClient({ lessonId }: { lessonId: string }) {
             }
           }}
           placeholder="What would you like to understand?"
+          maxLength={4_000}
         />
         <div className="mt-3 flex items-center justify-between gap-3">
-          <span className="text-xs text-slate-500">Ctrl/⌘ + Enter to send</span>
+          <span className="text-xs text-slate-500">
+            Ctrl/⌘ + Enter to send · {message.length}/4000
+          </span>
           <button
             onClick={() => void askTutor()}
-            disabled={busy || !editor || !boardReady || !message.trim()}
+            disabled={
+              busy || !editor || !boardReady || message.trim().length < 2
+            }
             className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? "Teaching…" : "Ask tutor"}
@@ -181,68 +259,6 @@ export function LessonClient({ lessonId }: { lessonId: string }) {
             {error}
           </div>
         ) : null}
-
-        <div className="mt-5 flex-1 rounded-lg border border-slate-800 bg-slate-950/80 p-4">
-          <h2 className="text-sm font-semibold text-slate-200">
-            Teacher’s explanation
-          </h2>
-          <div className="mt-3 whitespace-pre-wrap text-sm leading-7 text-slate-100">
-            {answer}
-          </div>
-          {checkForUnderstanding ? (
-            <div className="mt-5 border-t border-slate-800 pt-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-amber-300">
-                Check your understanding
-              </h3>
-              <p className="mt-2 text-sm leading-6 text-slate-200">
-                {checkForUnderstanding}
-              </p>
-            </div>
-          ) : null}
-          {practiceTask ? (
-            <div className="mt-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-300">
-                Practice
-              </h3>
-              <p className="mt-2 text-sm leading-6 text-slate-200">
-                {practiceTask}
-              </p>
-            </div>
-          ) : null}
-          {citations && citations.length > 0 ? (
-            <div className="mt-5 border-t border-slate-800 pt-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                Course sources
-              </h3>
-              <ul className="mt-2 space-y-2">
-                {citations.map((citation) => (
-                  <li
-                    key={citation.chunkId}
-                    className="text-xs leading-5 text-slate-400"
-                  >
-                    <span className="font-medium text-slate-300">
-                      {citation.title}
-                    </span>
-                    <span className="ml-2 text-slate-500">
-                      ({citation.chunkId})
-                    </span>
-                    {citation.pageNumber ? (
-                      <span className="ml-2 text-slate-500">
-                        Page {citation.pageNumber}
-                      </span>
-                    ) : null}
-                    {citation.slideNumber ? (
-                      <span className="ml-2 text-slate-500">
-                        Slide {citation.slideNumber}
-                      </span>
-                    ) : null}
-                    <p>{citation.snippet}</p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </div>
       </section>
 
       <section className="flex min-h-[520px] flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-950">

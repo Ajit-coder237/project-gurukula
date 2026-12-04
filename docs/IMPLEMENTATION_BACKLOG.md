@@ -4,9 +4,9 @@ This backlog translates the repository review into small, testable engineering t
 
 ## Foundation
 
-- [ ] **BASE-01 (P0):** Verify root manifest, pnpm version, lockfile, and workspace install. Acceptance: clean install documented from a fresh checkout.
+- [x] **BASE-01 (P0):** Verify root manifest, pnpm version, lockfile, and workspace install. The pnpm 9.12.2 lockfile is tracked and `pnpm install --frozen-lockfile` passed on a clean GitHub Actions runner.
 - [ ] **BASE-02 (P0):** Run Prisma validate/generate and initialize a clean pgvector database. Acceptance: reproducible migration setup documented.
-- [ ] **BASE-03 (P1):** Add CI for type-check, lint, tests, and build. Acceptance: pull requests receive required automated checks.
+- [x] **BASE-03 (P1):** Add GitHub Actions CI for clean dependency installation, Prisma Client generation, workspace tests, and production build. The Next.js production build also runs its lint/type validation; the workflow runs on pushes and pull requests targeting `master`.
 
 ## Authentication and data isolation
 
@@ -33,7 +33,7 @@ This backlog translates the repository review into small, testable engineering t
 
 ## Tutor, assessment, and progress
 
-- [ ] **TUTOR-01 (P1):** Persist and load conversation history consistently.
+- [x] **TUTOR-01 (P1):** Persist and load lesson conversation history. The lesson page restores the latest 40 student/tutor messages with source citations; the server supplies up to 12 bounded prior turns to the tutor model, scoped to the authenticated lesson. Unit tests cover role mapping, chronological order, history limits, message truncation, and exclusion of system/tool records.
 - [ ] **TUTOR-02 (P1):** Validate structured tutor responses and handle refusals, malformed output, timeouts, and provider errors.
 - [ ] **TUTOR-03 (P1):** Ensure tutor answers are grounded in retrieved course context and explicitly disclose insufficient evidence.
 - [ ] **QUIZ-01 (P1):** Add quiz-generation tests and ensure answer keys are never returned in student-facing quiz payloads.
