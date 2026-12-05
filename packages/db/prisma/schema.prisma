@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
@@ -19,6 +20,13 @@ enum MaterialType {
 
 enum IngestionStatus {
   PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum IngestionJobStatus {
+  QUEUED
   PROCESSING
   COMPLETED
   FAILED
@@ -96,10 +104,35 @@ model CourseMaterial {
   materialType        MaterialType
   storageKey          String
   mimeType            String
+  fileSize            Int?
+  sha256              String?
+  ingestionError      String?
   ingestionStatus     IngestionStatus        @default(PENDING)
   createdAt           DateTime               @default(now())
   course              Course                 @relation(fields: [courseId], references: [id])
   chunks              Chunk[]
+  ingestionJob        IngestionJob?
+
+  @@index([courseId, sha256])
+}
+
+model IngestionJob {
+  id           String             @id @default(cuid())
+  materialId   String             @unique
+  status       IngestionJobStatus @default(QUEUED)
+  attempts     Int                @default(0)
+  maxAttempts  Int                @default(4)
+  runAt        DateTime           @default(now())
+  lockedAt     DateTime?
+  lockedBy     String?
+  lastError    String?
+  completedAt  DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  material     CourseMaterial     @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt, createdAt])
+  @@index([status, lockedAt])
 }
 
 model CourseModule {
@@ -149,10 +182,14 @@ model Chunk {
   ordinal             Int
   tokenCount          Int
   metadata            Json
+  isActive            Boolean                @default(true)
   material            CourseMaterial         @relation(fields: [materialId], references: [id])
   topic               Topic?                 @relation(fields: [topicId], references: [id])
   embeddingReference  EmbeddingReference?
   lessonMessages      LessonMessage[]
+
+  @@index([materialId, ordinal])
+  @@index([materialId, isActive])
 }
 
 model EmbeddingReference {
@@ -248,6 +285,7 @@ model QuizAttempt {
   userId              String
   lessonId            String?
   score               Float
+  selfReportedConfidence Int?
   responses           Json
   misconceptions      Json
   createdAt           DateTime               @default(now())

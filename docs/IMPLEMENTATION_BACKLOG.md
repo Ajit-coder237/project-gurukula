@@ -4,9 +4,9 @@ This backlog translates the repository review into small, testable engineering t
 
 ## Foundation
 
-- [ ] **BASE-01 (P0):** Verify root manifest, pnpm version, lockfile, and workspace install. Acceptance: clean install documented from a fresh checkout.
-- [ ] **BASE-02 (P0):** Run Prisma validate/generate and initialize a clean pgvector database. Acceptance: reproducible migration setup documented.
-- [ ] **BASE-03 (P1):** Add CI for type-check, lint, tests, and build. Acceptance: pull requests receive required automated checks.
+- [x] **BASE-01 (P0):** Verify root manifest, pnpm version, lockfile, and workspace install. The pnpm 9.12.2 lockfile is tracked and `pnpm install --frozen-lockfile` passed on a clean GitHub Actions runner.
+- [ ] **BASE-02 (P0):** Establish a complete, reproducible Prisma migration baseline. CI now initializes a disposable pgvector/PostgreSQL 16 database with `prisma db push` and runs live ingestion/assessment integration checks. This verifies the current Prisma model and database behavior, but does not prove `prisma migrate deploy` can create a clean database: the original `init` migration only installs pgvector and the historical base tables were provisioned separately. See `docs/DATABASE_BOOTSTRAP.md`; baseline generation and a safe existing-database adoption plan remain open.
+- [x] **BASE-03 (P1):** Add GitHub Actions CI for clean dependency installation, Prisma Client generation, disposable PostgreSQL 16/pgvector initialization, workspace tests, live ingestion and assessment integration tests, and production build. The Next.js production build also runs its lint/type validation; the workflow runs on pushes and pull requests targeting `master`.
 
 ## Authentication and data isolation
 
@@ -15,35 +15,36 @@ This backlog translates the repository review into small, testable engineering t
 - [x] **AUTH-03 (P0):** Enforce lesson ownership before accepting tutor messages.
 - [x] **AUTH-04 (P0):** Enforce course ownership for retrieval and material ownership for ingestion.
 - [x] **AUTH-05 (P0):** Restrict quiz creation and animation job creation to owned course/lesson resources.
-- [ ] **AUTH-06 (P0):** Audit every remaining API route and server action for authentication and resource ownership. Acceptance: endpoint inventory and cross-user tests.
+- [x] **AUTH-06 (P0):** Audit all ten API route modules and the application source tree for server actions; document the authenticated owner boundary for each route in `docs/SECURITY_ROUTE_INVENTORY.md`. Route-level regression tests now verify anonymous and foreign-owner rejection across the API surface. Continue extending owner-success and missing-resource coverage under AUTH-07.
 - [ ] **AUTH-07 (P0):** Add tests for anonymous requests, valid owner, non-owner, and missing resources. Acceptance: all protected route cases covered.
 - [ ] **AUTH-08 (P1):** Add Clerk webhook/synchronization strategy for account lifecycle and email changes. Acceptance: documented idempotent sync and deletion policy.
 
 ## Ingestion and retrieval
 
-- [ ] **ING-01 (P0):** Add authenticated file upload and object storage abstraction. Acceptance: upload supported files with size/type validation.
-- [ ] **ING-02 (P0):** Extract PDF, DOCX, PPTX, and TXT with page/slide provenance. Acceptance: extraction fixtures and tests.
-- [ ] **ING-03 (P1):** Add durable ingestion state transitions, retry, failure metadata, and cleanup.
-- [ ] **RAG-01 (P0):** Generate and persist versioned embeddings for chunks.
-- [ ] **RAG-02 (P0):** Implement pgvector similarity retrieval with course/material filters.
-- [ ] **RAG-03 (P1):** Add hybrid keyword/vector ranking and evaluate whether reranking improves results.
-- [ ] **RAG-04 (P1):** Build a manually reviewed query benchmark and report Recall@K, Precision@K, and MRR.
-- [ ] **RAG-05 (P1):** Return stable document/page/chunk citations in tutor responses.
+- [x] **ING-01 (P0):** Add authenticated file upload and object storage abstraction. Verified owner-scoped multipart uploads, MIME/signature checks, 10 MiB limit, SHA-256 duplicate detection, private S3-compatible storage, and a git-ignored local development adapter.
+- [x] **ING-02 (P0):** Extract PDF, DOCX, PPTX, and TXT with page/slide provenance. Verified PDF page, PPTX slide-order, DOCX raw-text, UTF-8 TXT, malformed-file, ZIP-limit, and scanned-PDF rejection fixtures.
+- [x] **ING-03 (P1):** Add a PostgreSQL-backed ingestion queue, atomic SKIP LOCKED claims, worker leases/heartbeats, bounded exponential retries, terminal failure metadata, and stale upload cleanup. An opt-in disposable-schema integration runner covers concurrent unique claims, empty-queue behavior, lease reclaim/ownership, completion, and exhausted-attempt failure. Verified on 2026-12-03 against disposable PostgreSQL 16 in WSL Ubuntu 24.04; all integration assertions passed and the generated schema was removed. The local cluster was restored to localhost-only listening and stopped after the test. Re-run against the deployment database before production rollout.
+- [x] **RAG-01 (P0):** Generate and persist versioned embeddings for chunks. Stores text-embedding-3-small model name and 1,536-dimensional vectors; validates values before atomic chunk/vector replacement.
+- [x] **RAG-02 (P0):** Implement pgvector cosine retrieval and course/material filters, with PostgreSQL full-text search as the lexical channel and bounded candidate lists.
+- [ ] **RAG-03 (P1):** Run the reviewed benchmark against the weighted reciprocal-rank-fusion baseline; compare reranking using the same query set and report quality, latency, and cost. The evaluation runner is implemented; no scored human-reviewed production benchmark has been run yet.
+- [ ] **RAG-04 (P1):** Complete a manually reviewed bilingual/course-query benchmark and publish Recall@K, Precision@K, MRR, and citation-source accuracy. An evaluation schema/template and executable runner are available.
+- [x] **RAG-06 (P1):** Add offline, tested retrieval metric calculations and a read-only runner that evaluates the real course retriever against reviewed gold chunk/source labels.
+- [x] **RAG-05 (P1):** Return stable document/page/slide/chunk citations in tutor responses and display source locations beside the tutor explanation.
 
 ## Tutor, assessment, and progress
 
-- [ ] **TUTOR-01 (P1):** Persist and load conversation history consistently.
-- [ ] **TUTOR-02 (P1):** Validate structured tutor responses and handle refusals, malformed output, timeouts, and provider errors.
-- [ ] **TUTOR-03 (P1):** Ensure tutor answers are grounded in retrieved course context and explicitly disclose insufficient evidence.
-- [ ] **QUIZ-01 (P1):** Add quiz-generation tests and ensure answer keys are never returned in student-facing quiz payloads.
-- [ ] **QUIZ-02 (P1):** Implement server-side grading and quiz-attempt persistence.
-- [ ] **MAST-01 (P1):** Replace fixed mastery increments with assessment- and interaction-based evidence.
+- [x] **TUTOR-01 (P1):** Persist and load lesson conversation history. The lesson page restores the latest 40 student/tutor messages with source citations; the server supplies up to 12 bounded prior turns to the tutor model, scoped to the authenticated lesson. Unit tests cover role mapping, chronological order, history limits, message truncation, and exclusion of system/tool records.
+- [x] **TUTOR-02 (P1):** Validate structured tutor responses before persistence; detect provider refusals; bound provider requests to 45 seconds with one retry; map timeout, configuration, provider, refusal, and malformed-output failures to safe HTTP responses. Added unit tests for valid/invalid output, refusal detection, and timeout classification.
+- [ ] **TUTOR-03 (P1):** Ensure tutor answers are grounded in retrieved course context and explicitly disclose insufficient evidence. The tutor now treats uploaded chunks as untrusted evidence (not instructions), and a deterministic notice is added when retrieval returns zero chunks. Still needs a validated relevance/sufficiency gate for unrelated low-confidence chunks and a reviewed benchmark before completion.
+- [x] **QUIZ-01 (P1):** Add an explicit student-facing quiz allow-list projection. It returns only question ID, prompt, type, options, and order while stripping answer keys, grading explanations, and server-only quiz metadata. Unit tests verify secret fields remain absent even when present on the source record.
+- [x] **QUIZ-02 (P1):** Implement server-side grading and quiz-attempt persistence. Added strict canonical answer-key schemas for MCQ/short-answer questions, deterministic server-side grading, owner-scoped attempt creation, and a recent-score history endpoint. Unit/route tests cover schema, grading, auth/ownership, persistence calls, and history scoping; a disposable PostgreSQL 16 integration now verifies real attempt persistence and transaction behavior in CI. See `docs/QUIZ_ASSESSMENT.md`. Short answers intentionally use normalized exact matching, not semantic AI grading.
+- [ ] **MAST-01 (P1):** Replace fixed mastery increments with assessment- and interaction-based evidence. Verified quiz outcomes update topic confidence in the attempt transaction; an explicit post-quiz 1–5 confidence reflection is stored on the attempt and contributes a lower-weight, separate mastery signal. Disposable PostgreSQL CI now verifies atomic assessment/mastery persistence and the one-reflection concurrency invariant. Tutor-message activity alone still does not award mastery; broader, validated interaction evidence remains before completion.
 - [ ] **MAST-02 (P2):** Add mastery transition tests and transparent recommendation rules.
 
 ## Interactive tools
 
-- [ ] **BOARD-01 (P1):** Implement a typed, versioned whiteboard command interpreter.
-- [ ] **BOARD-02 (P1):** Persist/replay whiteboard state and test malformed/unknown commands.
+- [x] **BOARD-01 (P1):** Implement a typed, versioned whiteboard command interpreter. Verified with the version 1 Zod contract and native tldraw text/geo/arrow shape mapping.
+- [x] **BOARD-02 (P1):** Persist/replay whiteboard state and test malformed/unknown commands. Verified with authenticated lesson-scoped event APIs, replay/idempotency tests, malformed-event isolation, and tutor-only clear behavior.
 - [ ] **ANIM-01 (P1):** Connect Next.js animation requests to the FastAPI worker.
 - [ ] **ANIM-02 (P1):** Use durable queue/job state and unique artifact paths per job.
 - [ ] **ANIM-03 (P1):** Validate inputs and ensure user prompts are never interpolated as executable Python source.
