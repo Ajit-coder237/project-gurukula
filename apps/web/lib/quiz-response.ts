@@ -37,7 +37,9 @@ type QuizRecord = {
 
 function toStudentOptions(options: unknown): string[] | null {
   if (!Array.isArray(options)) return null;
-  if (!options.every((option): option is string => typeof option === "string")) {
+  if (
+    !options.every((option): option is string => typeof option === "string")
+  ) {
     return null;
   }
   return options;

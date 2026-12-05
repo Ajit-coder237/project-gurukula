@@ -1,0 +1,161 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "@tutoros/db/client";
+import { getOrCreateCurrentUser } from "@/lib/auth";
+import { GET, POST } from "../app/api/quiz/[quizId]/attempts/route";
+
+vi.mock("@tutoros/db/client", () => ({
+  prisma: {
+    quiz: { findFirst: vi.fn() },
+    quizAttempt: { create: vi.fn(), findMany: vi.fn() },
+  },
+}));
+
+vi.mock("@/lib/auth", () => ({
+  getOrCreateCurrentUser: vi.fn(),
+}));
+
+const question = {
+  id: "question-1",
+  questionType: "MCQ",
+  options: ["Kathmandu", "Pokhara", "Biratnagar"],
+  answerKey: { correctOption: "Kathmandu" },
+  explanation: "Kathmandu is the capital of Nepal.",
+};
+
+function postRequest(body: unknown) {
+  return new Request("http://localhost/api/quiz/quiz-1/attempts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("quiz attempt API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getOrCreateCurrentUser).mockResolvedValue({
+      id: "user-1",
+    } as never);
+  });
+
+  it("requires authentication before looking up a quiz", async () => {
+    vi.mocked(getOrCreateCurrentUser).mockResolvedValue(null as never);
+
+    const response = await POST(
+      postRequest({ responses: { "question-1": "Kathmandu" } }),
+      { params: Promise.resolve({ quizId: "quiz-1" }) },
+    );
+
+    expect(response.status).toBe(401);
+    expect(prisma.quiz.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("does not allow a learner to submit an attempt for another user's quiz", async () => {
+    vi.mocked(prisma.quiz.findFirst).mockResolvedValue(null);
+
+    const response = await POST(
+      postRequest({ responses: { "question-1": "Kathmandu" } }),
+      { params: Promise.resolve({ quizId: "quiz-1" }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(prisma.quiz.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "quiz-1", course: { userId: "user-1" } },
+      }),
+    );
+    expect(prisma.quizAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it("grades and persists a learner-owned attempt", async () => {
+    vi.mocked(prisma.quiz.findFirst).mockResolvedValue({
+      id: "quiz-1",
+      questions: [question],
+    } as never);
+    vi.mocked(prisma.quizAttempt.create).mockResolvedValue({
+      id: "attempt-1",
+      createdAt: new Date("2026-12-05T12:00:00.000Z"),
+    } as never);
+
+    const response = await POST(
+      postRequest({ responses: { "question-1": "kathmandu" } }),
+      { params: Promise.resolve({ quizId: "quiz-1" }) },
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(body).toMatchObject({
+      attemptId: "attempt-1",
+      score: 100,
+      correctCount: 1,
+      totalQuestions: 1,
+      results: [
+        {
+          questionId: "question-1",
+          isCorrect: true,
+          correctAnswer: "Kathmandu",
+        },
+      ],
+    });
+    expect(prisma.quizAttempt.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          quizId: "quiz-1",
+          userId: "user-1",
+          score: 100,
+          responses: { "question-1": "kathmandu" },
+          misconceptions: [],
+        },
+      }),
+    );
+  });
+
+  it("fails closed and does not persist an attempt for unsupported answer keys", async () => {
+    vi.mocked(prisma.quiz.findFirst).mockResolvedValue({
+      id: "quiz-1",
+      questions: [{ ...question, answerKey: { unknownFormat: "secret" } }],
+    } as never);
+
+    const response = await POST(
+      postRequest({ responses: { "question-1": "Kathmandu" } }),
+      { params: Promise.resolve({ quizId: "quiz-1" }) },
+    );
+
+    expect(response.status).toBe(422);
+    expect(prisma.quizAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it("returns only the signed-in learner's recent score history", async () => {
+    const createdAt = new Date("2026-12-05T12:00:00.000Z");
+    vi.mocked(prisma.quiz.findFirst).mockResolvedValue({
+      id: "quiz-1",
+    } as never);
+    vi.mocked(prisma.quizAttempt.findMany).mockResolvedValue([
+      { id: "attempt-1", score: 75, createdAt },
+    ] as never);
+
+    const response = await GET(new Request("http://localhost"), {
+      params: Promise.resolve({ quizId: "quiz-1" }),
+    });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({
+      attempts: [
+        {
+          id: "attempt-1",
+          score: 75,
+          submittedAt: createdAt.toISOString(),
+        },
+      ],
+    });
+    expect(prisma.quizAttempt.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { quizId: "quiz-1", userId: "user-1" },
+        take: 20,
+      }),
+    );
+    expect(JSON.stringify(body)).not.toContain("responses");
+    expect(JSON.stringify(body)).not.toContain("answerKey");
+  });
+});
