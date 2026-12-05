@@ -47,3 +47,23 @@ export function spacedReviewDays(mastery: number): number {
   if (mastery < 0.8) return 7;
   return 14;
 }
+
+/**
+ * Incorporate an explicit post-assessment learner confidence rating.
+ * This signal has lower weight than objectively graded quiz evidence.
+ */
+export function applySelfAssessmentEvidence(
+  currentConfidence: number,
+  rating: number,
+): number {
+  if (!Number.isFinite(currentConfidence) || currentConfidence < 0 || currentConfidence > 1) {
+    throw new RangeError("Current mastery confidence must be between 0 and 1.");
+  }
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    throw new RangeError("Self-assessment rating must be an integer from 1 to 5.");
+  }
+  const normalizedRating = (rating - 1) / 4;
+  const priorStrength = 12;
+  const updated = (currentConfidence * priorStrength + normalizedRating) / (priorStrength + 1);
+  return Math.max(0, Math.min(1, Number(updated.toFixed(3))));
+}
