@@ -3,6 +3,17 @@ import { applySelfAssessmentEvidence } from "@tutoros/ai";
 import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
 
+class ConfidenceReflectionConflict extends Error {}
+
+function isSerializationConflict(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2034"
+  );
+}
+
 const confidenceSchema = z
   .object({
     confidenceRating: z.number().int().min(1).max(5),
@@ -55,12 +66,18 @@ export async function POST(
     );
   }
 
-  await prisma.$transaction(
-    async (tx) => {
-      await tx.quizAttempt.update({
-        where: { id: attempt.id },
-        data: { selfReportedConfidence: payload.confidenceRating },
-      });
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        // Claim the one allowed reflection atomically. The earlier read is a
+        // fast path only; concurrent requests may both observe NULL.
+        const claimed = await tx.quizAttempt.updateMany({
+          where: { id: attempt.id, selfReportedConfidence: null },
+          data: { selfReportedConfidence: payload.confidenceRating },
+        });
+        if (claimed.count !== 1) {
+          throw new ConfidenceReflectionConflict();
+        }
 
       if (quiz.topicId) {
         const masteryKey = {
@@ -88,9 +105,27 @@ export async function POST(
           update: { confidence, evidence },
         });
       }
-    },
-    { isolationLevel: "Serializable" },
-  );
+      },
+      { isolationLevel: "Serializable" },
+    );
+  } catch (error) {
+    if (error instanceof ConfidenceReflectionConflict) {
+      return Response.json(
+        { error: "A confidence reflection was already saved for this attempt." },
+        { status: 409 },
+      );
+    }
+    if (isSerializationConflict(error)) {
+      return Response.json(
+        {
+          error:
+            "Another learning update happened at the same time. Please refresh and try again.",
+        },
+        { status: 409 },
+      );
+    }
+    throw error;
+  }
 
   return Response.json({
     attemptId: attempt.id,
