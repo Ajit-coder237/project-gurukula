@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { applyAssessmentEvidence } from "@tutoros/ai";
 import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
 import {
@@ -50,6 +51,7 @@ export async function POST(
     where: { id: quizId, course: { userId: user.id } },
     select: {
       id: true,
+      topicId: true,
       questions: {
         orderBy: { orderIndex: "asc" },
         select: {
@@ -77,16 +79,51 @@ export async function POST(
     throw error;
   }
 
-  const attempt = await prisma.quizAttempt.create({
-    data: {
-      quizId: quiz.id,
-      userId: user.id,
-      score: graded.score,
-      responses: graded.responses,
-      misconceptions: graded.incorrectQuestionIds,
+  const attempt = await prisma.$transaction(
+    async (tx) => {
+      const savedAttempt = await tx.quizAttempt.create({
+        data: {
+          quizId: quiz.id,
+          userId: user.id,
+          score: graded.score,
+          responses: graded.responses,
+          misconceptions: graded.incorrectQuestionIds,
+        },
+        select: { id: true, createdAt: true },
+      });
+
+      if (quiz.topicId) {
+        const masteryKey = {
+          userId_topicId: { userId: user.id, topicId: quiz.topicId },
+        };
+        const existingMastery = await tx.masteryRecord.findUnique({
+          where: masteryKey,
+          select: { confidence: true },
+        });
+        const confidence = applyAssessmentEvidence(
+          existingMastery?.confidence ?? 0.5,
+          graded.correctCount,
+          graded.totalQuestions,
+        );
+        const evidence =
+          `Quiz attempt ${savedAttempt.id}: ${graded.correctCount}/${graded.totalQuestions} correct (${graded.score}%).`;
+
+        await tx.masteryRecord.upsert({
+          where: masteryKey,
+          create: {
+            userId: user.id,
+            topicId: quiz.topicId,
+            confidence,
+            evidence,
+          },
+          update: { confidence, evidence },
+        });
+      }
+
+      return savedAttempt;
     },
-    select: { id: true, createdAt: true },
-  });
+    { isolationLevel: "Serializable" },
+  );
 
   return Response.json(
     {

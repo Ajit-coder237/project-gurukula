@@ -3,10 +3,25 @@ import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
 import { GET, POST } from "../app/api/quiz/[quizId]/attempts/route";
 
+const txMocks = vi.hoisted(() => ({
+  createAttempt: vi.fn(),
+  findMastery: vi.fn(),
+  upsertMastery: vi.fn(),
+}));
+
 vi.mock("@tutoros/db/client", () => ({
   prisma: {
     quiz: { findFirst: vi.fn() },
-    quizAttempt: { create: vi.fn(), findMany: vi.fn() },
+    quizAttempt: { findMany: vi.fn() },
+    $transaction: vi.fn((callback: (tx: any) => unknown) =>
+      callback({
+        quizAttempt: { create: txMocks.createAttempt },
+        masteryRecord: {
+          findUnique: txMocks.findMastery,
+          upsert: txMocks.upsertMastery,
+        },
+      }),
+    ),
   },
 }));
 
@@ -36,6 +51,8 @@ describe("quiz attempt API", () => {
     vi.mocked(getOrCreateCurrentUser).mockResolvedValue({
       id: "user-1",
     } as never);
+    txMocks.findMastery.mockResolvedValue(null);
+    txMocks.upsertMastery.mockResolvedValue({});
   });
 
   it("requires authentication before looking up a quiz", async () => {
@@ -64,18 +81,19 @@ describe("quiz attempt API", () => {
         where: { id: "quiz-1", course: { userId: "user-1" } },
       }),
     );
-    expect(prisma.quizAttempt.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("grades and persists a learner-owned attempt", async () => {
+  it("grades, persists the attempt, and updates topic mastery atomically", async () => {
     vi.mocked(prisma.quiz.findFirst).mockResolvedValue({
       id: "quiz-1",
+      topicId: "topic-1",
       questions: [question],
     } as never);
-    vi.mocked(prisma.quizAttempt.create).mockResolvedValue({
+    txMocks.createAttempt.mockResolvedValue({
       id: "attempt-1",
       createdAt: new Date("2026-12-05T12:00:00.000Z"),
-    } as never);
+    });
 
     const response = await POST(
       postRequest({ responses: { "question-1": "kathmandu" } }),
@@ -97,7 +115,7 @@ describe("quiz attempt API", () => {
         },
       ],
     });
-    expect(prisma.quizAttempt.create).toHaveBeenCalledWith(
+    expect(txMocks.createAttempt).toHaveBeenCalledWith(
       expect.objectContaining({
         data: {
           quizId: "quiz-1",
@@ -108,11 +126,55 @@ describe("quiz attempt API", () => {
         },
       }),
     );
+    expect(txMocks.upsertMastery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId_topicId: { userId: "user-1", topicId: "topic-1" },
+        },
+        create: expect.objectContaining({
+          userId: "user-1",
+          topicId: "topic-1",
+          confidence: 0.6,
+          evidence: "Quiz attempt attempt-1: 1/1 correct (100%).",
+        }),
+        update: {
+          confidence: 0.6,
+          evidence: "Quiz attempt attempt-1: 1/1 correct (100%).",
+        },
+      }),
+    );
+    expect(prisma.$transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      { isolationLevel: "Serializable" },
+    );
+  });
+
+  it("does not update topic mastery when a quiz has no topic", async () => {
+    vi.mocked(prisma.quiz.findFirst).mockResolvedValue({
+      id: "quiz-1",
+      topicId: null,
+      questions: [question],
+    } as never);
+    txMocks.createAttempt.mockResolvedValue({
+      id: "attempt-2",
+      createdAt: new Date("2026-12-05T12:00:00.000Z"),
+    });
+
+    const response = await POST(
+      postRequest({ responses: { "question-1": "Kathmandu" } }),
+      { params: Promise.resolve({ quizId: "quiz-1" }) },
+    );
+
+    expect(response.status).toBe(201);
+    expect(txMocks.createAttempt).toHaveBeenCalled();
+    expect(txMocks.findMastery).not.toHaveBeenCalled();
+    expect(txMocks.upsertMastery).not.toHaveBeenCalled();
   });
 
   it("fails closed and does not persist an attempt for unsupported answer keys", async () => {
     vi.mocked(prisma.quiz.findFirst).mockResolvedValue({
       id: "quiz-1",
+      topicId: "topic-1",
       questions: [{ ...question, answerKey: { unknownFormat: "secret" } }],
     } as never);
 
@@ -122,7 +184,7 @@ describe("quiz attempt API", () => {
     );
 
     expect(response.status).toBe(422);
-    expect(prisma.quizAttempt.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("returns only the signed-in learner's recent score history", async () => {

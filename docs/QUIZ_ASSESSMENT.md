@@ -68,3 +68,10 @@ Returns up to the 20 most recent attempts for the signed-in owner, with only att
 ## Verification boundary
 
 Unit tests cover schema validation, deterministic grading, authentication/ownership behavior, persistence calls, and score-history scoping. A live disposable-PostgreSQL integration test is still required before marking QUIZ-02 complete or deploying the feature.
+
+
+## Topic mastery updates
+
+When a generated quiz is linked to a topic, a successfully graded attempt updates that learner's topic confidence in the same serializable PostgreSQL transaction as the attempt record. The update uses the verified correct/total question counts and a prior strength of four pseudo-observations to dampen very short quizzes. The latest evidence note records the attempt ID and score, not the learner's raw answers.
+
+A quiz without a topic still records its attempt but does not change topic mastery. Tutor-message activity alone does not change mastery. Explicit learner confidence ratings and other interaction evidence remain future inputs; this avoids treating engagement as proof of understanding. The update rule is a bounded progress estimate, not a clinically or psychometrically calibrated probability.

@@ -163,9 +163,9 @@ export async function tutorRespond(input: {
     })
     .slice(0, 6);
 
-  // Mastery remains evidence-driven work in progress. Do not award mastery
-  // merely because a student sent a message; a future assessment flow will
-  // supply verified evidence to the mastery service.
+  // Tutor conversation alone is not proof of mastery. Verified quiz outcomes
+  // update topic confidence in the assessment submission route; explicit
+  // learner self-assessment and other interaction signals remain separate work.
 
   return {
     answer: discloseInsufficientEvidence(parsed.answer, contexts.length),
