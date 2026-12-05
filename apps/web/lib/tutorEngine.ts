@@ -164,8 +164,8 @@ export async function tutorRespond(input: {
     .slice(0, 6);
 
   // Tutor conversation alone is not proof of mastery. Verified quiz outcomes
-  // update topic confidence in the assessment submission route; explicit
-  // learner self-assessment and other interaction signals remain separate work.
+  // and explicit post-quiz confidence reflections update topic confidence in
+  // their respective assessment routes; other interaction signals remain future work.
 
   return {
     answer: discloseInsufficientEvidence(parsed.answer, contexts.length),

@@ -285,6 +285,7 @@ model QuizAttempt {
   userId              String
   lessonId            String?
   score               Float
+  selfReportedConfidence Int?
   responses           Json
   misconceptions      Json
   createdAt           DateTime               @default(now())

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyAssessmentEvidence,
+  applySelfAssessmentEvidence,
   applyMasteryDelta,
   spacedReviewDays,
 } from "../src/mastery";
@@ -41,6 +42,18 @@ describe("mastery utils", () => {
   it("dampens short quizzes and stays within confidence bounds", () => {
     expect(applyAssessmentEvidence(0, 1, 1)).toBe(0.2);
     expect(applyAssessmentEvidence(1, 0, 1)).toBe(0.8);
+  });
+
+  it("incorporates post-quiz confidence with a lower weight than graded evidence", () => {
+    expect(applySelfAssessmentEvidence(0.5, 5)).toBe(0.538);
+    expect(applySelfAssessmentEvidence(0.5, 1)).toBe(0.462);
+    expect(applySelfAssessmentEvidence(0.5, 3)).toBe(0.5);
+  });
+
+  it("rejects invalid self-assessment ratings", () => {
+    expect(() => applySelfAssessmentEvidence(0.5, 0)).toThrow(RangeError);
+    expect(() => applySelfAssessmentEvidence(0.5, 6)).toThrow(RangeError);
+    expect(() => applySelfAssessmentEvidence(0.5, 2.5)).toThrow(RangeError);
   });
 
   it("rejects invalid confidence and assessment counts", () => {

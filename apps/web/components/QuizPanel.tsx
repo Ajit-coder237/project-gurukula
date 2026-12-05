@@ -53,6 +53,9 @@ export function QuizPanel({
   const [quiz, setQuiz] = useState<StudentQuiz | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<AttemptFeedback | null>(null);
+  const [confidenceRating, setConfidenceRating] = useState<number | null>(null);
+  const [confidenceSaving, setConfidenceSaving] = useState(false);
+  const [confidenceSaved, setConfidenceSaved] = useState(false);
   const [attempts, setAttempts] = useState<AttemptSummary[]>([]);
   const [creating, setCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -72,6 +75,8 @@ export function QuizPanel({
     setCreating(true);
     setError("");
     setFeedback(null);
+    setConfidenceRating(null);
+    setConfidenceSaved(false);
     try {
       const response = await fetch("/api/quiz", {
         method: "POST",
@@ -120,6 +125,32 @@ export function QuizPanel({
       setError(cause instanceof Error ? cause.message : "Unable to submit this quiz");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function submitConfidenceReflection() {
+    if (!quiz || !feedback || confidenceRating === null || confidenceSaving || confidenceSaved) return;
+    setConfidenceSaving(true);
+    setError("");
+    try {
+      const response = await fetch(
+        "/api/quiz/" + encodeURIComponent(quiz.id) + "/attempts/" +
+          encodeURIComponent(feedback.attemptId) + "/confidence",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confidenceRating }),
+        },
+      );
+      const payload = (await response.json()) as { saved: boolean } | ApiError;
+      if (!response.ok || !("saved" in payload) || !payload.saved) {
+        throw new Error("error" in payload ? payload.error ?? "Unable to save your reflection" : "Unable to save your reflection");
+      }
+      setConfidenceSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save your reflection");
+    } finally {
+      setConfidenceSaving(false);
     }
   }
 
@@ -228,7 +259,34 @@ export function QuizPanel({
               </button>
             </div>
           ) : (
-            <p className="text-xs text-slate-500" role="status">Attempt saved · {new Date(feedback.submittedAt).toLocaleString()}</p>
+            <div className="space-y-3">
+              <p className="text-xs text-slate-500" role="status">
+                Attempt saved · {new Date(feedback.submittedAt).toLocaleString()}
+              </p>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
+                <p className="text-sm font-medium text-slate-200">How confident do you feel about this topic now?</p>
+                <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Rate your confidence from 1 to 5">
+                  {[1, 2, 3, 4, 5].map((rating) => (
+                    <button key={rating} type="button" aria-pressed={confidenceRating === rating}
+                      disabled={confidenceSaved || confidenceSaving}
+                      onClick={() => setConfidenceRating(rating)}
+                      className={"h-10 w-10 rounded-lg border text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 " + (confidenceRating === rating ? "border-brand-400 bg-brand-500 text-white" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500")}>
+                      {rating}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-slate-500">1 = not confident · 5 = very confident. This reflection is stored separately from your quiz score.</p>
+                {confidenceSaved ? (
+                  <p className="mt-3 text-sm text-emerald-300" role="status">Reflection saved. It contributes a small, separate signal to topic mastery.</p>
+                ) : (
+                  <button type="button" onClick={() => void submitConfidenceReflection()}
+                    disabled={confidenceRating === null || confidenceSaving}
+                    className="mt-3 rounded-lg border border-brand-700 px-4 py-2 text-sm font-semibold text-brand-200 transition hover:bg-brand-950/50 disabled:cursor-not-allowed disabled:opacity-50">
+                    {confidenceSaving ? "Saving…" : "Save confidence reflection"}
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
       ) : null}
