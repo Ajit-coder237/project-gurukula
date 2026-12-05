@@ -4,7 +4,7 @@ import { getOrCreateCurrentUser } from "@/lib/auth";
 import { POST } from "../app/api/quiz/[quizId]/attempts/[attemptId]/confidence/route";
 
 const txMocks = vi.hoisted(() => ({
-  updateAttempt: vi.fn(),
+  claimAttempt: vi.fn(),
   findMastery: vi.fn(),
   upsertMastery: vi.fn(),
 }));
@@ -15,7 +15,7 @@ vi.mock("@tutoros/db/client", () => ({
     quizAttempt: { findFirst: vi.fn() },
     $transaction: vi.fn((callback: (tx: any) => unknown) =>
       callback({
-        quizAttempt: { update: txMocks.updateAttempt },
+        quizAttempt: { updateMany: txMocks.claimAttempt },
         masteryRecord: {
           findUnique: txMocks.findMastery,
           upsert: txMocks.upsertMastery,
@@ -58,6 +58,7 @@ describe("post-quiz confidence reflection API", () => {
       id: "attempt-1",
       selfReportedConfidence: null,
     } as never);
+    txMocks.claimAttempt.mockResolvedValue({ count: 1 });
     txMocks.findMastery.mockResolvedValue({ confidence: 0.5 });
     txMocks.upsertMastery.mockResolvedValue({});
   });
@@ -96,8 +97,8 @@ describe("post-quiz confidence reflection API", () => {
       confidenceRating: 5,
       saved: true,
     });
-    expect(txMocks.updateAttempt).toHaveBeenCalledWith({
-      where: { id: "attempt-1" },
+    expect(txMocks.claimAttempt).toHaveBeenCalledWith({
+      where: { id: "attempt-1", selfReportedConfidence: null },
       data: { selfReportedConfidence: 5 },
     });
     expect(txMocks.upsertMastery).toHaveBeenCalledWith(
@@ -133,6 +134,25 @@ describe("post-quiz confidence reflection API", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+
+  it("returns conflict when a concurrent request already claimed the reflection", async () => {
+    txMocks.claimAttempt.mockResolvedValue({ count: 0 });
+
+    const response = await POST(request({ confidenceRating: 5 }), context);
+
+    expect(response.status).toBe(409);
+    expect(txMocks.upsertMastery).not.toHaveBeenCalled();
+  });
+
+  it("maps a serializable transaction conflict to a safe duplicate response", async () => {
+    vi.mocked(prisma.$transaction).mockRejectedValueOnce({ code: "P2034" } as never);
+
+    const response = await POST(request({ confidenceRating: 5 }), context);
+
+    expect(response.status).toBe(409);
+    expect(txMocks.upsertMastery).not.toHaveBeenCalled();
+  });
+
   it("stores a reflection for a course-level quiz without changing topic mastery", async () => {
     vi.mocked(prisma.quiz.findFirst).mockResolvedValue({
       id: "quiz-1",
@@ -140,7 +160,7 @@ describe("post-quiz confidence reflection API", () => {
     } as never);
     const response = await POST(request({ confidenceRating: 3 }), context);
     expect(response.status).toBe(200);
-    expect(txMocks.updateAttempt).toHaveBeenCalled();
+    expect(txMocks.claimAttempt).toHaveBeenCalled();
     expect(txMocks.findMastery).not.toHaveBeenCalled();
     expect(txMocks.upsertMastery).not.toHaveBeenCalled();
   });
