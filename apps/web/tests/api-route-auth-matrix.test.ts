@@ -15,6 +15,8 @@ const db = vi.hoisted(() => ({
   createCourse: vi.fn(),
 }));
 
+vi.mock("@tutoros/db/ingestion-jobs", () => ({ enqueueIngestionJob: vi.fn() }));
+
 vi.mock("@tutoros/db/client", () => ({
   prisma: {
     lesson: { findFirst: db.findLesson },
