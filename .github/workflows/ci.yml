@@ -18,6 +18,20 @@ jobs:
     name: Unit tests and production build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: tutoros
+          POSTGRES_PASSWORD: tutoros
+          POSTGRES_DB: tutoros_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tutoros -d tutoros_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       # Build-time placeholders only. These steps must not make live provider
       # calls or connect to a database.
@@ -49,8 +63,21 @@ jobs:
       - name: Generate Prisma Client
         run: pnpm db:generate
 
+      - name: Initialize disposable PostgreSQL schema
+        run: pnpm --filter @tutoros/db exec prisma db push --skip-generate
+
       - name: Run workspace tests
         run: pnpm test
+
+      - name: Verify PostgreSQL ingestion queue
+        env:
+          ALLOW_DISPOSABLE_POSTGRES_SCHEMA: "1"
+        run: pnpm --filter @tutoros/db test:postgres
+
+      - name: Verify PostgreSQL assessment and mastery
+        env:
+          ALLOW_DISPOSABLE_POSTGRES_SCHEMA: "1"
+        run: pnpm --filter @tutoros/db test:postgres:assessment
 
       - name: Build production applications and packages
         run: pnpm build

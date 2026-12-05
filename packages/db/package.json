@@ -10,6 +10,7 @@
     "build": "tsc -p tsconfig.json --emitDeclarationOnly",
     "test": "vitest run",
     "test:postgres": "tsx scripts/postgres-ingestion-jobs.integration.ts",
+    "test:postgres:assessment": "tsx scripts/postgres-assessment.integration.ts",
     "lint": "echo 'no lint for db'",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev --name init",
