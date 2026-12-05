@@ -16,6 +16,7 @@ const db = vi.hoisted(() => ({
 }));
 
 vi.mock("@tutoros/db/ingestion-jobs", () => ({ enqueueIngestionJob: vi.fn() }));
+vi.mock("@tutoros/db/retrieval", () => ({ retrieveCourseContext: vi.fn() }));
 
 vi.mock("@tutoros/db/client", () => ({
   prisma: {
