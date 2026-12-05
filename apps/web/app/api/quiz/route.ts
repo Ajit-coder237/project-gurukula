@@ -3,26 +3,12 @@ import { z } from "zod";
 import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
 import { toStudentQuiz } from "@/lib/quiz-response";
+import { generatedQuizSchema } from "@/lib/quiz-schema";
 
 const requestSchema = z.object({
   courseId: z.string().min(1),
   topicId: z.string().min(1).optional(),
   title: z.string().trim().min(1).max(160),
-});
-
-const generatedQuizSchema = z.object({
-  questions: z
-    .array(
-      z.object({
-        prompt: z.string().min(1),
-        questionType: z.enum(["MCQ", "SHORT_ANSWER"]),
-        options: z.array(z.string()).optional(),
-        answerKey: z.record(z.unknown()),
-        explanation: z.string().min(1),
-      }),
-    )
-    .min(1)
-    .max(10),
 });
 
 export async function POST(req: Request) {
@@ -59,8 +45,7 @@ export async function POST(req: Request) {
       input: [
         {
           role: "system",
-          content:
-            "Create a rigorous educational quiz. Return only valid JSON matching this shape: { questions: [{ prompt, questionType, options?, answerKey, explanation }] }. Use questionType MCQ or SHORT_ANSWER. For MCQ provide 3-5 options and make answerKey identify the correct option. Include a concise explanation. Do not include markdown fences.",
+          content: `Create a rigorous educational quiz. Return only valid JSON. Each question must have prompt, questionType, answerKey, and explanation. For MCQ, provide 3-5 distinct string options and set answerKey to { correctOption: "the exact text of one option" }. For SHORT_ANSWER, omit options and set answerKey to { acceptedAnswers: ["one or more concise accepted answers"] }. Do not add any other answerKey fields. Include a concise explanation. Do not include markdown fences.`,
         },
         {
           role: "user",
