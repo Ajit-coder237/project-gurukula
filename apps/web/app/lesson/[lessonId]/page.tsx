@@ -30,7 +30,12 @@ export default async function LessonPage({
 
   const lesson = await prisma.lesson.findFirst({
     where: { id: lessonId, userId: user.id },
-    select: { id: true },
+    select: {
+      id: true,
+      courseId: true,
+      topicId: true,
+      topic: { select: { title: true } },
+    },
   });
   if (!lesson) notFound();
 
@@ -64,7 +69,7 @@ export default async function LessonPage({
 
   return (
     <main className="p-6">
-      <LessonClient lessonId={lesson.id} initialMessages={initialMessages} />
+      <LessonClient lessonId={lesson.id} courseId={lesson.courseId} topicId={lesson.topicId} topicTitle={lesson.topic?.title ?? "Course revision"} initialMessages={initialMessages} />
     </main>
   );
 }

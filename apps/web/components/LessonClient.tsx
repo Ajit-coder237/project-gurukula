@@ -7,6 +7,7 @@ import {
   applyWhiteboardEvents,
   type WhiteboardEventInput,
 } from "@/lib/whiteboard/commands";
+import { QuizPanel } from "@/components/QuizPanel";
 
 export interface LessonConversationMessage {
   id: string;
@@ -28,9 +29,15 @@ interface WhiteboardHistoryResponse {
 
 export function LessonClient({
   lessonId,
+  courseId,
+  topicId,
+  topicTitle,
   initialMessages,
 }: {
   lessonId: string;
+  courseId: string;
+  topicId: string | null;
+  topicTitle: string;
   initialMessages: LessonConversationMessage[];
 }) {
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -131,7 +138,8 @@ export function LessonClient({
   }, [boardReady, busy, editor, lessonId, message]);
 
   return (
-    <div className="grid min-h-[calc(100vh-120px)] gap-4 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.5fr)]">
+    <>
+      <div className="grid min-h-[calc(100vh-120px)] gap-4 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.5fr)]">
       <section className="flex min-h-[520px] flex-col rounded-xl border border-slate-800 bg-slate-900/60 p-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-300">
@@ -285,6 +293,10 @@ export function LessonClient({
           />
         </div>
       </section>
-    </div>
+      </div>
+      <div className="mt-4">
+        <QuizPanel courseId={courseId} topicId={topicId} topicTitle={topicTitle} />
+      </div>
+    </>
   );
 }
