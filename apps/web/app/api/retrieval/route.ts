@@ -15,8 +15,14 @@ export async function POST(req: Request) {
     return Response.json({ error: "Authentication required" }, { status: 401 });
   }
 
+  let payload: z.infer<typeof schema>;
   try {
-    const payload = schema.parse(await req.json());
+    payload = schema.parse(await req.json());
+  } catch {
+    return Response.json({ error: "Invalid retrieval request" }, { status: 400 });
+  }
+
+  try {
     const course = await prisma.course.findFirst({
       where: { id: payload.courseId, userId: user.id },
       select: { id: true },
@@ -29,7 +35,7 @@ export async function POST(req: Request) {
     try {
       queryEmbedding = await createQueryEmbedding(payload.query);
     } catch {
-      // The database layer will still perform course-scoped full-text search.
+      // The database layer can still perform course-scoped full-text search.
     }
 
     const contexts = await retrieveCourseContext(
@@ -39,13 +45,11 @@ export async function POST(req: Request) {
       queryEmbedding,
     );
     return Response.json({ contexts });
-  } catch (error) {
+  } catch {
+    // Do not return database/provider internals to the learner.
     return Response.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Invalid retrieval request",
-      },
-      { status: 400 },
+      { error: "Unable to retrieve course materials" },
+      { status: 500 },
     );
   }
 }
