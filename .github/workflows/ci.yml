@@ -63,7 +63,10 @@ jobs:
       - name: Generate Prisma Client
         run: pnpm db:generate
 
-      - name: Initialize disposable PostgreSQL schema
+      - name: Verify clean PostgreSQL migration deployment
+        run: pnpm --filter @tutoros/db exec prisma migrate deploy
+
+      - name: Confirm Prisma schema synchronization
         run: pnpm --filter @tutoros/db exec prisma db push --skip-generate
 
       - name: Run workspace tests
