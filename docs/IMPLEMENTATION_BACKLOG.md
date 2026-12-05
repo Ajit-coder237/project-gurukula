@@ -15,7 +15,7 @@ This backlog translates the repository review into small, testable engineering t
 - [x] **AUTH-03 (P0):** Enforce lesson ownership before accepting tutor messages.
 - [x] **AUTH-04 (P0):** Enforce course ownership for retrieval and material ownership for ingestion.
 - [x] **AUTH-05 (P0):** Restrict quiz creation and animation job creation to owned course/lesson resources.
-- [ ] **AUTH-06 (P0):** Audit every remaining API route and server action for authentication and resource ownership. Acceptance: endpoint inventory and cross-user tests.
+- [x] **AUTH-06 (P0):** Audit all ten API route modules and the application source tree for server actions; document the authenticated owner boundary for each route in `docs/SECURITY_ROUTE_INVENTORY.md`. Route-level regression tests now verify anonymous and foreign-owner rejection across the API surface. Continue extending owner-success and missing-resource coverage under AUTH-07.
 - [ ] **AUTH-07 (P0):** Add tests for anonymous requests, valid owner, non-owner, and missing resources. Acceptance: all protected route cases covered.
 - [ ] **AUTH-08 (P1):** Add Clerk webhook/synchronization strategy for account lifecycle and email changes. Acceptance: documented idempotent sync and deletion policy.
 
