@@ -34,10 +34,16 @@ export default async function LessonPage({
       id: true,
       courseId: true,
       topicId: true,
-      topic: { select: { title: true } },
     },
   });
   if (!lesson) notFound();
+
+  const topic = lesson.topicId
+    ? await prisma.topic.findFirst({
+        where: { id: lesson.topicId, courseId: lesson.courseId },
+        select: { title: true },
+      })
+    : null;
 
   const storedMessages = await prisma.lessonMessage.findMany({
     where: { lessonId: lesson.id, role: { in: ["STUDENT", "TUTOR"] } },
@@ -69,7 +75,7 @@ export default async function LessonPage({
 
   return (
     <main className="p-6">
-      <LessonClient lessonId={lesson.id} courseId={lesson.courseId} topicId={lesson.topicId} topicTitle={lesson.topic?.title ?? "Course revision"} initialMessages={initialMessages} />
+      <LessonClient lessonId={lesson.id} courseId={lesson.courseId} topicId={lesson.topicId} topicTitle={topic?.title ?? "Course revision"} initialMessages={initialMessages} />
     </main>
   );
 }
