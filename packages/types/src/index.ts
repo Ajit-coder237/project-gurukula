@@ -13,6 +13,13 @@ export type ExplanationStyle =
   | "intuitive"
   | "formal_proof";
 
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
+
+export interface JsonObject {
+  [key: string]: JsonValue;
+}
+
 export type WhiteboardCommandType =
   | "write_text"
   | "draw_arrow"
@@ -29,6 +36,9 @@ export interface SourceCitation {
   materialId: string;
   title: string;
   snippet: string;
+  pageNumber?: number;
+  slideNumber?: number;
+  sectionLabel?: string;
 }
 
 export interface TutorResponsePayload {
@@ -40,9 +50,11 @@ export interface TutorResponsePayload {
   recommendAnimation?: AnimationRequest;
 }
 
+/** Version 1 is the first stable tutor-to-canvas command contract. */
 export interface WhiteboardCommand {
+  version?: 1;
   type: WhiteboardCommandType;
-  payload: Record<string, unknown>;
+  payload: JsonObject;
   delayMs?: number;
 }
 
