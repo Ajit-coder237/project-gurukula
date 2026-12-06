@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { TeachingMode, ExplanationStyle, WhiteboardCommandType, JsonObject, WhiteboardCommand } from "./index";
+import { CLASSROOM_CONTRACT_VERSION } from "./classroom";
+import type { ClassroomEvent, ClassroomParticipantRole, ClassroomSessionStatus } from "./classroom";
 
 describe("shared TutorOS types", () => {
   it("keeps the supported teaching modes explicit", () => {
@@ -24,4 +26,25 @@ describe("shared TutorOS types", () => {
       "connect_concepts" | "clear_region" | "highlight_region" | "show_formula"
     >();
   });
+  it("defines versioned classroom contracts and explicit lifecycle/roles", () => {
+    expect(CLASSROOM_CONTRACT_VERSION).toBe(1);
+    expectTypeOf<ClassroomSessionStatus>().toEqualTypeOf<
+      "SCHEDULED" | "LIVE" | "PAUSED" | "ENDED" | "CANCELLED"
+    >();
+    expectTypeOf<ClassroomParticipantRole>().toEqualTypeOf<
+      "HOST" | "TEACHER_AGENT" | "STUDENT" | "ASSISTANT_AGENT"
+    >();
+    const event: ClassroomEvent<{ message: string }> = {
+      contractVersion: 1,
+      eventId: "evt_1",
+      sessionId: "session_1",
+      sequence: 1,
+      kind: "LEARNER_MESSAGE",
+      actorParticipantId: "student_1",
+      occurredAt: new Date(0).toISOString(),
+      payload: { message: "Why?" },
+    };
+    expect(event.sequence).toBe(1);
+  });
+
 });
