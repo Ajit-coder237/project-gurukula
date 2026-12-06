@@ -1,5 +1,5 @@
 /** Stable, framework-independent contracts for Gurukula World classrooms. */
-import type { SourceCitation, WhiteboardCommand } from "./index.js";
+import type { SourceCitation, WhiteboardCommand } from "./index";
 
 export const CLASSROOM_CONTRACT_VERSION = 1 as const;
 
