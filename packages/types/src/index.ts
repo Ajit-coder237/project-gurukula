@@ -74,3 +74,5 @@ export interface MasteryDelta {
   evidence: string;
   misconceptionCategory?: string;
 }
+
+export * from "./classroom.js";
