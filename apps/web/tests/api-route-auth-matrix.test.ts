@@ -198,6 +198,20 @@ describe("API route authentication and ownership matrix", () => {
     );
   });
 
+  it("returns 404 for a missing lesson before creating an animation job", async () => {
+    db.findLesson.mockResolvedValue(null);
+
+    const response = await createAnimation(animationRequest("lesson-missing"));
+
+    expect(response.status).toBe(404);
+    expect(db.createAnimation).not.toHaveBeenCalled();
+    expect(db.findLesson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "lesson-missing", userId: "owner-1" },
+      }),
+    );
+  });
+
   it("does not accept a course upload for another user's course", async () => {
     db.findCourse.mockResolvedValue(null);
 
@@ -278,6 +292,22 @@ describe("API route authentication and ownership matrix", () => {
         where: { id: "lesson-foreign", userId: "owner-1" },
       }),
     );
+  });
+
+  it("returns 404 for a missing lesson on whiteboard reads and writes", async () => {
+    db.findLesson.mockResolvedValue(null);
+
+    const readResponse = await readWhiteboard(
+      new Request("http://localhost/api/whiteboard?lessonId=lesson-missing"),
+    );
+    const writeResponse = await writeWhiteboard(
+      whiteboardWriteRequest("lesson-missing"),
+    );
+
+    expect(readResponse.status).toBe(404);
+    expect(writeResponse.status).toBe(404);
+    expect(db.findWhiteboardEvents).not.toHaveBeenCalled();
+    expect(db.createWhiteboardEvent).not.toHaveBeenCalled();
   });
 
   it("derives course ownership from the authenticated session, not request JSON", async () => {

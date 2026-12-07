@@ -88,6 +88,32 @@ describe("post-quiz confidence reflection API", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it("returns 404 for a missing quiz before looking up the attempt", async () => {
+    vi.mocked(prisma.quiz.findFirst).mockResolvedValue(null);
+
+    const response = await POST(request({ confidenceRating: 4 }), context);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Quiz not found" });
+    expect(prisma.quizAttempt.findFirst).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 for an attempt that does not belong to the authenticated learner", async () => {
+    vi.mocked(prisma.quizAttempt.findFirst).mockResolvedValue(null);
+
+    const response = await POST(request({ confidenceRating: 4 }), context);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Quiz attempt not found" });
+    expect(prisma.quizAttempt.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "attempt-1", quizId: "quiz-1", userId: "user-1" },
+      }),
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("allows one reflection and updates the attempt and mastery atomically", async () => {
     const response = await POST(request({ confidenceRating: 5 }), context);
     const body = await response.json();
@@ -118,10 +144,9 @@ describe("post-quiz confidence reflection API", () => {
         },
       }),
     );
-    expect(prisma.$transaction).toHaveBeenCalledWith(
-      expect.any(Function),
-      { isolationLevel: "Serializable" },
-    );
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: "Serializable",
+    });
   });
 
   it("prevents a second reflection for the same attempt", async () => {
@@ -134,7 +159,6 @@ describe("post-quiz confidence reflection API", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-
   it("returns conflict when a concurrent request already claimed the reflection", async () => {
     txMocks.claimAttempt.mockResolvedValue({ count: 0 });
 
@@ -145,7 +169,9 @@ describe("post-quiz confidence reflection API", () => {
   });
 
   it("maps a serializable transaction conflict to a safe duplicate response", async () => {
-    vi.mocked(prisma.$transaction).mockRejectedValueOnce({ code: "P2034" } as never);
+    vi.mocked(prisma.$transaction).mockRejectedValueOnce({
+      code: "P2034",
+    } as never);
 
     const response = await POST(request({ confidenceRating: 5 }), context);
 

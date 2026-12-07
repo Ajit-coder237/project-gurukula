@@ -36,8 +36,12 @@ function request(body: unknown) {
 describe("course retrieval route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getOrCreateCurrentUser).mockResolvedValue({ id: "owner-1" } as never);
-    vi.mocked(prisma.course.findFirst).mockResolvedValue({ id: "course-1" } as never);
+    vi.mocked(getOrCreateCurrentUser).mockResolvedValue({
+      id: "owner-1",
+    } as never);
+    vi.mocked(prisma.course.findFirst).mockResolvedValue({
+      id: "course-1",
+    } as never);
     vi.mocked(createQueryEmbedding).mockResolvedValue([0.1, 0.2]);
     vi.mocked(retrieveCourseContext).mockResolvedValue([
       {
@@ -52,10 +56,12 @@ describe("course retrieval route", () => {
   });
 
   it("returns course-scoped retrieved context for the authenticated owner", async () => {
-    const response = await POST(request({
-      courseId: "course-1",
-      query: "Explain the central idea",
-    }));
+    const response = await POST(
+      request({
+        courseId: "course-1",
+        query: "Explain the central idea",
+      }),
+    );
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
@@ -85,10 +91,12 @@ describe("course retrieval route", () => {
   it("rejects anonymous requests before database access", async () => {
     vi.mocked(getOrCreateCurrentUser).mockResolvedValue(null as never);
 
-    const response = await POST(request({
-      courseId: "course-1",
-      query: "Explain the central idea",
-    }));
+    const response = await POST(
+      request({
+        courseId: "course-1",
+        query: "Explain the central idea",
+      }),
+    );
 
     expect(response.status).toBe(401);
     expect(prisma.course.findFirst).not.toHaveBeenCalled();
@@ -98,21 +106,41 @@ describe("course retrieval route", () => {
   it("does not retrieve a course owned by another user", async () => {
     vi.mocked(prisma.course.findFirst).mockResolvedValue(null as never);
 
-    const response = await POST(request({
-      courseId: "course-foreign",
-      query: "Explain the central idea",
-    }));
+    const response = await POST(
+      request({
+        courseId: "course-foreign",
+        query: "Explain the central idea",
+      }),
+    );
 
     expect(response.status).toBe(404);
     expect(retrieveCourseContext).not.toHaveBeenCalled();
   });
 
+  it("returns 404 for a missing course before embedding or retrieval", async () => {
+    vi.mocked(prisma.course.findFirst).mockResolvedValue(null as never);
+
+    const response = await POST(
+      request({
+        courseId: "course-missing",
+        query: "Explain the central idea",
+      }),
+    );
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Course not found" });
+    expect(createQueryEmbedding).not.toHaveBeenCalled();
+    expect(retrieveCourseContext).not.toHaveBeenCalled();
+  });
+
   it("returns a client error for malformed JSON and invalid payloads", async () => {
-    const malformed = await POST(new Request("http://localhost/api/retrieval", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{",
-    }));
+    const malformed = await POST(
+      new Request("http://localhost/api/retrieval", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{",
+      }),
+    );
     const invalid = await POST(request({ courseId: "course-1", query: " " }));
 
     expect(malformed.status).toBe(400);
@@ -125,10 +153,12 @@ describe("course retrieval route", () => {
       new Error("postgres://internal-host/private-database"),
     );
 
-    const response = await POST(request({
-      courseId: "course-1",
-      query: "Explain the central idea",
-    }));
+    const response = await POST(
+      request({
+        courseId: "course-1",
+        query: "Explain the central idea",
+      }),
+    );
     const body = await response.json();
 
     expect(response.status).toBe(500);
@@ -141,10 +171,12 @@ describe("course retrieval route", () => {
       new Error("SQL statement and connection details"),
     );
 
-    const response = await POST(request({
-      courseId: "course-1",
-      query: "Explain the central idea",
-    }));
+    const response = await POST(
+      request({
+        courseId: "course-1",
+        query: "Explain the central idea",
+      }),
+    );
     const body = await response.json();
 
     expect(response.status).toBe(500);
@@ -157,10 +189,12 @@ describe("course retrieval route", () => {
       new Error("Embedding provider unavailable"),
     );
 
-    const response = await POST(request({
-      courseId: "course-1",
-      query: "Explain the central idea",
-    }));
+    const response = await POST(
+      request({
+        courseId: "course-1",
+        query: "Explain the central idea",
+      }),
+    );
 
     expect(response.status).toBe(200);
     expect(retrieveCourseContext).toHaveBeenCalledWith(

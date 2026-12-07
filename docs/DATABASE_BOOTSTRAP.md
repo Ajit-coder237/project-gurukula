@@ -52,6 +52,20 @@ Before adoption:
 
 The baseline uses `IF NOT EXISTS` and guarded foreign-key/type creation so that objects already created by earlier migration steps are not recreated. That is not a substitute for validating an actual legacy database: it does not repair arbitrary missing columns or reconcile unknown schema drift.
 
+## Existing-database adoption rehearsal (2026-12-07)
+
+A local rehearsal was completed for the legacy shape created by `prisma db push` with no `_prisma_migrations` table. This was a synthetic CI fixture, not a production or customer database:
+
+1. Inspected `tutoros_ci` on the local PostgreSQL 16.15 cluster. It had the 20 current application tables, pgvector, no Prisma migration ledger, and zero estimated application rows.
+2. Created a separate PostgreSQL 16.15 cluster listening only on `127.0.0.1:55432`, then copied the fixture with `pg_dump`/`pg_restore`. The original `tutoros_ci` database was not modified.
+3. Added synthetic user, course, material, lesson, quiz, and quiz-attempt records only to the isolated clone.
+4. Ran `prisma migrate diff --from-url ... --to-schema-datamodel prisma/schema.prisma`; it reported an empty schema diff. Separately inspected migration-only objects because Prisma schema diff does not represent every custom SQL object.
+5. Found the historical `Chunk_content_fts_idx` full-text index missing from the db-push-shaped fixture. Replayed the idempotent historical migrations through the complete schema baseline on the clone. The upload metadata columns, ingestion-job table/indexes, pgvector extension, and confidence column/check constraint were verified; the missing full-text index was created by the historical upload-metadata migration.
+6. Only after reconciling those objects, ran `prisma migrate resolve --applied` for all five historical migration IDs in chronological order.
+7. Ran `prisma migrate status` (all five applied), `prisma migrate deploy` (no pending migrations), and a second Prisma schema diff (empty). Verified the synthetic records and confidence value remained present, and confirmed both the confidence CHECK constraint and full-text index exist.
+
+This demonstrates one no-ledger, db-push-shaped adoption path. It does **not** prove that an arbitrary deployment database has the same schema, migration history, extensions, permissions, or data. A production-like rehearsal still requires a restorable clone of the actual target database, representative migration-ledger history, data-integrity checks, and a reviewed restore/rollback plan. Do not apply the result of this synthetic rehearsal directly to production.
+
 ## Integration-test safety
 
 The PostgreSQL integration runners require `ALLOW_DISPOSABLE_POSTGRES_SCHEMA=1`. The assessment runner also refuses to run unless the database name clearly contains `ci` or `test`. Never point these commands at a shared, staging, or production database.

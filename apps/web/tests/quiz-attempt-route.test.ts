@@ -84,6 +84,25 @@ describe("quiz attempt API", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it("returns 404 for a missing quiz on attempt submission and history reads", async () => {
+    vi.mocked(prisma.quiz.findFirst).mockResolvedValue(null);
+
+    const postResponse = await POST(
+      postRequest({ responses: { "question-1": "Kathmandu" } }),
+      { params: Promise.resolve({ quizId: "quiz-missing" }) },
+    );
+    const getResponse = await GET(new Request("http://localhost"), {
+      params: Promise.resolve({ quizId: "quiz-missing" }),
+    });
+
+    expect(postResponse.status).toBe(404);
+    expect(await postResponse.json()).toEqual({ error: "Quiz not found" });
+    expect(getResponse.status).toBe(404);
+    expect(await getResponse.json()).toEqual({ error: "Quiz not found" });
+    expect(prisma.quizAttempt.findMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("grades, persists the attempt, and updates topic mastery atomically", async () => {
     vi.mocked(prisma.quiz.findFirst).mockResolvedValue({
       id: "quiz-1",
@@ -143,10 +162,9 @@ describe("quiz attempt API", () => {
         },
       }),
     );
-    expect(prisma.$transaction).toHaveBeenCalledWith(
-      expect.any(Function),
-      { isolationLevel: "Serializable" },
-    );
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: "Serializable",
+    });
   });
 
   it("does not update topic mastery when a quiz has no topic", async () => {
