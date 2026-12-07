@@ -16,7 +16,7 @@ This backlog translates the repository review into small, testable engineering t
 - [x] **AUTH-04 (P0):** Enforce course ownership for retrieval and material ownership for ingestion.
 - [x] **AUTH-05 (P0):** Restrict quiz creation and animation job creation to owned course/lesson resources.
 - [x] **AUTH-06 (P0):** Audit all ten API route modules and the application source tree for server actions; document the authenticated owner boundary for each route in `docs/SECURITY_ROUTE_INVENTORY.md`. Route-level regression tests now verify anonymous and foreign-owner rejection across the API surface. Continue extending owner-success and missing-resource coverage under AUTH-07.
-- [ ] **AUTH-07 (P0):** Add tests for anonymous requests, valid owner, non-owner, and missing resources. Acceptance: all protected route cases covered.
+- [ ] **AUTH-07 (P0):** Expand the route matrix beyond anonymous/foreign-owner rejection. Added owner-success tests for animation creation and whiteboard GET/POST, plus a missing nested quiz-topic case; retrieval, quiz-attempt/confidence, and course creation already cover successful owner paths. Remaining: owner-success coverage for material upload/status, ingestion, lesson response, and quiz generation, plus an explicit missing-resource audit across every protected route. See `docs/SECURITY_ROUTE_INVENTORY.md`.
 - [ ] **AUTH-08 (P1):** Add Clerk webhook/synchronization strategy for account lifecycle and email changes. Acceptance: documented idempotent sync and deletion policy.
 
 ## Ingestion and retrieval

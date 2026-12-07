@@ -7,12 +7,19 @@ import { POST as uploadMaterial } from "../app/api/courses/[courseId]/materials/
 import { POST as respondToLesson } from "../app/api/lesson/respond/route";
 import { POST as createQuiz } from "../app/api/quiz/route";
 import { POST as retrieve } from "../app/api/retrieval/route";
-import { GET as readWhiteboard, POST as writeWhiteboard } from "../app/api/whiteboard/route";
+import {
+  GET as readWhiteboard,
+  POST as writeWhiteboard,
+} from "../app/api/whiteboard/route";
 
 const db = vi.hoisted(() => ({
   findLesson: vi.fn(),
   findCourse: vi.fn(),
   createCourse: vi.fn(),
+  findTopic: vi.fn(),
+  createAnimation: vi.fn(),
+  findWhiteboardEvents: vi.fn(),
+  createWhiteboardEvent: vi.fn(),
 }));
 
 vi.mock("@tutoros/db/ingestion-jobs", () => ({ enqueueIngestionJob: vi.fn() }));
@@ -22,6 +29,12 @@ vi.mock("@tutoros/db/client", () => ({
   prisma: {
     lesson: { findFirst: db.findLesson },
     course: { findFirst: db.findCourse, create: db.createCourse },
+    topic: { findFirst: db.findTopic },
+    animationJob: { create: db.createAnimation },
+    whiteboardEvent: {
+      findMany: db.findWhiteboardEvents,
+      create: db.createWhiteboardEvent,
+    },
   },
 }));
 
@@ -43,7 +56,9 @@ vi.mock("@/lib/tutor-response", () => ({
   TutorRefusalError: class extends Error {},
   TutorTimeoutError: class extends Error {},
 }));
-vi.mock("@/lib/quiz-response", () => ({ toStudentQuiz: (value: unknown) => value }));
+vi.mock("@/lib/quiz-response", () => ({
+  toStudentQuiz: (value: unknown) => value,
+}));
 vi.mock("@/lib/quiz-schema", () => ({
   generatedQuizSchema: { parse: (value: unknown) => value },
 }));
@@ -75,9 +90,9 @@ function jsonRequest(url: string, body: unknown) {
   });
 }
 
-const animationRequest = () =>
+const animationRequest = (lessonId = "lesson-foreign") =>
   jsonRequest("http://localhost/api/animation", {
-    lessonId: "lesson-foreign",
+    lessonId,
     conceptType: "diagram",
     prompt: "Draw a simple concept diagram",
   });
@@ -107,9 +122,9 @@ const retrievalRequest = () =>
     query: "Explain the central idea",
   });
 
-const whiteboardWriteRequest = () =>
+const whiteboardWriteRequest = (lessonId = "lesson-foreign") =>
   jsonRequest("http://localhost/api/whiteboard", {
-    lessonId: "lesson-foreign",
+    lessonId,
     commandType: "write_text",
     payload: { text: "Private lesson note" },
     orderIndex: 0,
@@ -117,40 +132,58 @@ const whiteboardWriteRequest = () =>
 
 const anonymousCases: Array<[string, () => Promise<Response>]> = [
   ["animation creation", () => createAnimation(animationRequest())],
-  ["course creation", () =>
-    createCourse(jsonRequest("http://localhost/api/courses", {
-      title: "Calculus",
-      level: "UNDERGRADUATE",
-      learningGoal: "DEEP_UNDERSTANDING",
-    }))],
-  ["course material upload", () =>
-    uploadMaterial(courseUploadRequest(), {
-      params: Promise.resolve({ courseId: "course-foreign" }),
-    })],
+  [
+    "course creation",
+    () =>
+      createCourse(
+        jsonRequest("http://localhost/api/courses", {
+          title: "Calculus",
+          level: "UNDERGRADUATE",
+          learningGoal: "DEEP_UNDERSTANDING",
+        }),
+      ),
+  ],
+  [
+    "course material upload",
+    () =>
+      uploadMaterial(courseUploadRequest(), {
+        params: Promise.resolve({ courseId: "course-foreign" }),
+      }),
+  ],
   ["lesson response", () => respondToLesson(lessonRequest())],
   ["quiz generation", () => createQuiz(quizRequest())],
   ["course retrieval", () => retrieve(retrievalRequest())],
-  ["whiteboard read", () =>
-    readWhiteboard(new Request("http://localhost/api/whiteboard?lessonId=lesson-foreign"))],
+  [
+    "whiteboard read",
+    () =>
+      readWhiteboard(
+        new Request("http://localhost/api/whiteboard?lessonId=lesson-foreign"),
+      ),
+  ],
   ["whiteboard write", () => writeWhiteboard(whiteboardWriteRequest())],
 ];
 
 describe("API route authentication and ownership matrix", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getOrCreateCurrentUser).mockResolvedValue({ id: "owner-1" } as never);
+    vi.mocked(getOrCreateCurrentUser).mockResolvedValue({
+      id: "owner-1",
+    } as never);
   });
 
-  it.each(anonymousCases)("rejects anonymous %s before database access", async (_name, invoke) => {
-    vi.mocked(getOrCreateCurrentUser).mockResolvedValue(null as never);
+  it.each(anonymousCases)(
+    "rejects anonymous %s before database access",
+    async (_name, invoke) => {
+      vi.mocked(getOrCreateCurrentUser).mockResolvedValue(null as never);
 
-    const response = await invoke();
+      const response = await invoke();
 
-    expect(response.status).toBe(401);
-    expect(db.findLesson).not.toHaveBeenCalled();
-    expect(db.findCourse).not.toHaveBeenCalled();
-    expect(db.createCourse).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(401);
+      expect(db.findLesson).not.toHaveBeenCalled();
+      expect(db.findCourse).not.toHaveBeenCalled();
+      expect(db.createCourse).not.toHaveBeenCalled();
+    },
+  );
 
   it("does not create an animation job for another user's lesson", async () => {
     db.findLesson.mockResolvedValue(null);
@@ -267,6 +300,112 @@ describe("API route authentication and ownership matrix", () => {
     );
     expect(JSON.stringify(await response.json())).not.toContain(
       "attacker-selected-user",
+    );
+  });
+
+  it("creates an animation job for the authenticated lesson owner", async () => {
+    db.findLesson.mockResolvedValue({ id: "lesson-owned" });
+    db.createAnimation.mockResolvedValue({ id: "job-1", status: "QUEUED" });
+
+    const response = await createAnimation(animationRequest("lesson-owned"));
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ jobId: "job-1", status: "QUEUED" });
+    expect(db.findLesson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "lesson-owned", userId: "owner-1" },
+      }),
+    );
+    expect(db.createAnimation).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        lessonId: "lesson-owned",
+        conceptType: "diagram",
+        status: "QUEUED",
+      }),
+    });
+  });
+
+  it("returns whiteboard events to the authenticated lesson owner", async () => {
+    const event = {
+      id: "event-1",
+      commandType: "write_text",
+      payload: { text: "Owner-only note" },
+      orderIndex: 0,
+      createdAt: new Date("2026-12-07T00:00:00.000Z"),
+    };
+    db.findLesson.mockResolvedValue({ id: "lesson-owned" });
+    db.findWhiteboardEvents.mockResolvedValue([event]);
+
+    const response = await readWhiteboard(
+      new Request("http://localhost/api/whiteboard?lessonId=lesson-owned"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      events: [{ ...event, createdAt: event.createdAt.toISOString() }],
+    });
+    expect(db.findLesson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "lesson-owned", userId: "owner-1" },
+      }),
+    );
+    expect(db.findWhiteboardEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { lessonId: "lesson-owned" } }),
+    );
+  });
+
+  it("persists a whiteboard event only after resolving the owned lesson", async () => {
+    const event = {
+      id: "event-2",
+      lessonId: "lesson-owned",
+      commandType: "write_text",
+      payload: { text: "Private lesson note" },
+      orderIndex: 0,
+    };
+    db.findLesson.mockResolvedValue({ id: "lesson-owned" });
+    db.createWhiteboardEvent.mockResolvedValue(event);
+
+    const response = await writeWhiteboard(
+      whiteboardWriteRequest("lesson-owned"),
+    );
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ event });
+    expect(db.findLesson).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "lesson-owned", userId: "owner-1" },
+      }),
+    );
+    expect(db.createWhiteboardEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ lessonId: "lesson-owned" }),
+      }),
+    );
+  });
+
+  it("returns 404 when a requested quiz topic is missing from the owned course", async () => {
+    db.findCourse.mockResolvedValue({ id: "course-foreign" });
+    db.findTopic.mockResolvedValue(null);
+
+    const response = await createQuiz(
+      jsonRequest("http://localhost/api/quiz", {
+        courseId: "course-foreign",
+        topicId: "topic-missing",
+        title: "Practice",
+      }),
+    );
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Topic not found" });
+    expect(db.findCourse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "course-foreign", userId: "owner-1" },
+      }),
+    );
+    expect(db.findTopic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "topic-missing", courseId: "course-foreign" },
+      }),
     );
   });
 });
