@@ -12,6 +12,7 @@ import {
   hashClassroomSecret,
 } from "../../../lib/classroom/security";
 import { toClassroomSessionSummary } from "../../../lib/classroom/serializers";
+import { appendClassroomEvent } from "../../../lib/classroom/events";
 import { ZodError } from "zod";
 
 export async function POST(request: Request) {
@@ -72,30 +73,43 @@ export async function POST(request: Request) {
     now.getTime() + CLASSROOM_PARTICIPANT_TOKEN_TTL_MS,
   );
 
-  const session = await prisma.classroomSession.create({
-    data: {
-      courseId: course.id,
-      hostUserId: user.id,
-      lessonId: payload.lessonId ?? null,
-      title: payload.title,
-      status: "SCHEDULED",
-      inviteTokenHash: hashClassroomSecret(inviteToken),
-      inviteExpiresAt,
-      participants: {
-        create: {
-          userId: user.id,
-          displayName: user.name?.trim() || "Host",
-          role: "HOST",
-          realtimeTokenHash: hashClassroomSecret(hostRealtimeToken),
-          realtimeTokenExpiresAt: hostTokenExpiresAt,
+  const session = await prisma.$transaction(async (tx) => {
+    const created = await tx.classroomSession.create({
+      data: {
+        courseId: course.id,
+        hostUserId: user.id,
+        lessonId: payload.lessonId ?? null,
+        title: payload.title,
+        status: "SCHEDULED",
+        inviteTokenHash: hashClassroomSecret(inviteToken),
+        inviteExpiresAt,
+        participants: {
+          create: {
+            userId: user.id,
+            displayName: user.name?.trim() || "Host",
+            role: "HOST",
+            realtimeTokenHash: hashClassroomSecret(hostRealtimeToken),
+            realtimeTokenExpiresAt: hostTokenExpiresAt,
+          },
         },
       },
-    },
-    include: {
-      _count: {
-        select: { participants: { where: { leftAt: null } } },
+      include: {
+        participants: { where: { leftAt: null } },
+        _count: {
+          select: { participants: { where: { leftAt: null } } },
+        },
       },
-    },
+    });
+    const host = created.participants[0];
+    if (!host) throw new Error("Classroom host participant was not created");
+    await appendClassroomEvent(tx, {
+      sessionId: created.id,
+      actorParticipantRecordId: host.id,
+      kind: "SESSION_CREATED",
+      payload: { courseId: course.id, status: "SCHEDULED" },
+      occurredAt: now,
+    });
+    return created;
   });
 
   return Response.json(

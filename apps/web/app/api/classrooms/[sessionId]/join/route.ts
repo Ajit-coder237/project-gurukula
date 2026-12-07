@@ -14,6 +14,7 @@ import {
   toClassroomParticipant,
   toClassroomSessionSummary,
 } from "../../../../../lib/classroom/serializers";
+import { appendClassroomEvent } from "../../../../../lib/classroom/events";
 import { ZodError } from "zod";
 
 const JOINABLE_STATUSES = ["SCHEDULED", "LIVE", "PAUSED"] as const;
@@ -114,6 +115,15 @@ export async function POST(
                 realtimeTokenExpiresAt: tokenExpiresAt,
               },
             });
+
+        if (!existingParticipant || existingParticipant.leftAt) {
+          await appendClassroomEvent(tx, {
+            sessionId: candidate.id,
+            actorParticipantRecordId: participant.id,
+            kind: "PARTICIPANT_JOINED",
+            payload: { participantId: user.id, role: participant.role },
+          });
+        }
 
         const session = await tx.classroomSession.findUnique({
           where: { id: candidate.id },

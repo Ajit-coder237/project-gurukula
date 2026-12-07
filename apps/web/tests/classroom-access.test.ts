@@ -8,6 +8,11 @@ const db = vi.hoisted(() => ({
   findSession: vi.fn(),
   findSessionById: vi.fn(),
   updateParticipant: vi.fn(),
+  findParticipant: vi.fn(),
+  findExistingEvent: vi.fn(),
+  incrementSequence: vi.fn(),
+  createEvent: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("@tutoros/db/client", () => ({
@@ -17,6 +22,7 @@ vi.mock("@tutoros/db/client", () => ({
       findUnique: db.findSessionById,
     },
     classroomParticipant: { updateMany: db.updateParticipant },
+    $transaction: db.transaction,
   },
 }));
 vi.mock("@/lib/auth", () => ({
@@ -39,6 +45,33 @@ describe("classroom participant access", () => {
       status: "LIVE",
     });
     db.updateParticipant.mockResolvedValue({ count: 1 });
+    db.findParticipant.mockResolvedValue({ id: "participant-1" });
+    db.findExistingEvent.mockResolvedValue(null);
+    db.incrementSequence.mockResolvedValue({ lastEventSequence: 1 });
+    db.createEvent.mockImplementation(async (args: any) => ({
+      id: "event-1",
+      sessionId: args.data.sessionId,
+      sequence: args.data.sequence,
+      idempotencyKey: args.data.idempotencyKey,
+      actorParticipantRecordId: args.data.actorParticipantRecordId,
+      kind: args.data.kind,
+      payload: args.data.payload,
+      occurredAt: args.data.occurredAt ?? new Date(),
+    }));
+    db.transaction.mockImplementation(
+      async (callback: (tx: unknown) => unknown) =>
+        callback({
+          classroomParticipant: {
+            findFirst: db.findParticipant,
+            updateMany: db.updateParticipant,
+          },
+          classroomSession: { update: db.incrementSequence },
+          classroomEvent: {
+            findUnique: db.findExistingEvent,
+            create: db.createEvent,
+          },
+        }),
+    );
   });
 
   it("requires authentication before reading a session", async () => {
@@ -187,8 +220,7 @@ describe("classroom participant access", () => {
     expect(body.leftAt).toEqual(expect.any(String));
     expect(db.updateParticipant).toHaveBeenCalledWith({
       where: {
-        sessionId: "session-1",
-        userId: "student-1",
+        id: "participant-1",
         leftAt: null,
       },
       data: {
@@ -197,6 +229,15 @@ describe("classroom participant access", () => {
         realtimeTokenExpiresAt: null,
       },
     });
+    expect(db.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sessionId: "session-1",
+          actorParticipantRecordId: "participant-1",
+          kind: "PARTICIPANT_LEFT",
+        }),
+      }),
+    );
   });
 
   it("returns 404 when the user is not an active participant", async () => {

@@ -9,6 +9,10 @@ const db = vi.hoisted(() => ({
   updateSession: vi.fn(),
   updateParticipants: vi.fn(),
   findSessionById: vi.fn(),
+  findHostParticipant: vi.fn(),
+  findExistingEvent: vi.fn(),
+  incrementSequence: vi.fn(),
+  createEvent: vi.fn(),
   transaction: vi.fn(),
 }));
 
@@ -83,6 +87,14 @@ describe("classroom lifecycle API", () => {
     db.findSession.mockResolvedValue({ id: "session-1", status: "LIVE" });
     db.updateSession.mockResolvedValue({ count: 1 });
     db.updateParticipants.mockResolvedValue({ count: 2 });
+    db.findHostParticipant.mockResolvedValue({ id: "host-participant-1" });
+    db.findExistingEvent.mockResolvedValue(null);
+    db.incrementSequence.mockResolvedValue({ lastEventSequence: 1 });
+    db.createEvent.mockImplementation(async (args: any) => ({
+      id: "event-1",
+      ...args.data,
+      occurredAt: args.data.occurredAt ?? new Date(),
+    }));
     db.findSessionById.mockResolvedValue({
       id: "session-1",
       courseId: "course-1",
@@ -101,8 +113,16 @@ describe("classroom lifecycle API", () => {
           classroomSession: {
             updateMany: db.updateSession,
             findUnique: db.findSessionById,
+            update: db.incrementSequence,
           },
-          classroomParticipant: { updateMany: db.updateParticipants },
+          classroomParticipant: {
+            updateMany: db.updateParticipants,
+            findFirst: db.findHostParticipant,
+          },
+          classroomEvent: {
+            findUnique: db.findExistingEvent,
+            create: db.createEvent,
+          },
         }),
     );
   });
@@ -183,6 +203,15 @@ describe("classroom lifecycle API", () => {
         realtimeTokenExpiresAt: null,
       },
     });
+    expect(db.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sessionId: "session-1",
+          actorParticipantRecordId: "host-participant-1",
+          kind: "SESSION_ENDED",
+        }),
+      }),
+    );
   });
 
   it("starts a scheduled session without revoking its invitation", async () => {
@@ -211,6 +240,14 @@ describe("classroom lifecycle API", () => {
       }),
     });
     expect(db.updateParticipants).not.toHaveBeenCalled();
+    expect(db.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          kind: "SESSION_STARTED",
+          actorParticipantRecordId: "host-participant-1",
+        }),
+      }),
+    );
   });
 
   it("returns 409 if another lifecycle command wins the race", async () => {

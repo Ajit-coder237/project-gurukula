@@ -1,6 +1,6 @@
 # Database bootstrap and migration status
 
-Last reviewed: 2026-12-05
+Last reviewed: 2026-12-07
 
 ## Clean-install migration baseline
 
@@ -20,13 +20,13 @@ A fresh disposable PostgreSQL 16 database was provisioned on 2026-12-05 from the
 4. Set `DATABASE_URL` to the new database.
 5. Run `pnpm --filter @tutoros/db exec prisma migrate deploy`.
 
-All five migrations applied successfully using `prisma migrate deploy`; the database was not initialized with `prisma db push` for this clean-install test.
+The original five-migration baseline applied successfully using `prisma migrate deploy`; subsequent additive classroom migrations are verified by the current CI clean-install job. The database was not initialized with `prisma db push` for the original clean-install test.
 
 ## CI verification model
 
 CI starts with its disposable `tutoros_ci` PostgreSQL 16 + pgvector service database empty. The workflow now runs `prisma migrate deploy` first, then `prisma db push --skip-generate` as a schema-synchronization check, followed by unit/route and live integration tests against that same database.
 
-Local verification also used a separate `tutoros_clean_ci` database to keep the clean-install migration test independent from the `tutoros_ci` database used for the original `db push` integration run. Both integration runners passed against the migration-created schema as well.
+Local verification also used a separate `tutoros_clean_ci` database to keep the clean-install migration test independent from the `tutoros_ci` database used for the original `db push` integration run. All PostgreSQL integration runners passed against the migration-created schema in the current CI workflow.
 
 This keeps two guarantees visible:
 
@@ -68,7 +68,7 @@ This demonstrates one no-ledger, db-push-shaped adoption path. It does **not** p
 
 ## Integration-test safety
 
-The PostgreSQL integration runners require `ALLOW_DISPOSABLE_POSTGRES_SCHEMA=1`. The assessment runner also refuses to run unless the database name clearly contains `ci` or `test`. Never point these commands at a shared, staging, or production database.
+The PostgreSQL integration runners require `ALLOW_DISPOSABLE_POSTGRES_SCHEMA=1`. The assessment and classroom-event runners also refuse to run unless the database name clearly contains `ci` or `test`. Never point these commands at a shared, staging, or production database.
 
 The live integration tests verify:
 
@@ -76,6 +76,7 @@ The live integration tests verify:
 - Quiz attempts and topic mastery are persisted atomically.
 - Concurrent confidence reflections for the same attempt have exactly one winner.
 - The database rejects confidence values outside the supported 1–5 range.
+- Classroom event writers allocate contiguous per-session sequence numbers under concurrent transactions, enforce command idempotency, and replay ordered pages.
 
 ## Classroom schema adoption rehearsal (2026-12-07)
 
@@ -102,3 +103,11 @@ The six-migration clean-install check revealed that `20261202190000_course_mater
 - Dropped `_prisma_migrations` only in the forward-adoption clone, after backup/restore and the custom-object audit. Marked the six existing migration IDs applied in chronological order, then ran `prisma migrate deploy`; it applied the seventh forward migration and created the missing full-text index. `migrate status` reported seven migrations and an up-to-date schema; a second `migrate deploy` reported no pending migrations; Prisma schema diff was empty; the final row/object audit passed. The source CI database was not modified.
 
 The original `tutoros_classroom_ci` source database was never modified. This is still a local synthetic rehearsal, not a production-target rehearsal; repeat against a restorable clone of the actual deployment database before rollout.
+
+### Classroom event log migration (2026-12-07)
+
+Added `20261207200000_classroom_event_log` as a forward-only additive migration. It introduces the `ClassroomEventKind` enum, `ClassroomSession.lastEventSequence`, and the append-only `ClassroomEvent` table. The database enforces a nonnegative session sequence counter, positive event sequences, unique per-session sequence numbers, unique per-session idempotency keys, and a composite foreign key proving that each authoring participant belongs to the same session as the event. No existing session or learning record is rewritten; existing sessions begin at sequence zero.
+
+The CI workflow now runs a PostgreSQL integration test against its disposable `tutoros_ci` database. It concurrently appends 16 events to one session with serializable transactions/retries, verifies a contiguous sequence from 1 through 16, checks that public actor identity matches the participant roster identity, rejects cross-session event actors and negative sequence counters, replays a bounded ordered page, and retries one command to verify the original event is returned without a second row or sequence increment. The runner refuses databases whose name does not clearly identify them as CI/test and requires `ALLOW_DISPOSABLE_POSTGRES_SCHEMA=1`.
+
+The migration has not been applied to a deployment database. Before rollout, include this eighth migration in the production-like staging-clone adoption rehearsal and independently verify its table, enum, indexes, foreign keys, sequence counter, and idempotency constraints.
