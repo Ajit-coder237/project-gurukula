@@ -76,3 +76,29 @@ The live integration tests verify:
 - Quiz attempts and topic mastery are persisted atomically.
 - Concurrent confidence reflections for the same attempt have exactly one winner.
 - The database rejects confidence values outside the supported 1–5 range.
+
+## Classroom schema adoption rehearsal (2026-12-07)
+
+A second rehearsal included the six-migration history after the Gurukula World classroom schema was added. It used only the local, loopback-bound PostgreSQL 16.15 test cluster; no production or shared database was used.
+
+1. Cloned the local `tutoros_classroom_ci` fixture into `tutoros_classroom_adoption_rehearsal_20261207`. The source database was left untouched.
+2. Added synthetic user, course, lesson, classroom-session, and host-participant records only to the clone.
+3. Created a custom-format `pg_dump` backup and restored it into a separate `tutoros_classroom_restore_check_20261207` database. The restored copy retained the synthetic rows, classroom constraints, pgvector extension, and indexes.
+4. Audited the six migration IDs and their SQL-only objects. The source fixture's ledger reported all six migrations applied and Prisma's schema diff was empty, but the custom `Chunk_content_fts_idx` GIN full-text index was absent. `migrate status` and Prisma schema diff do not validate arbitrary custom SQL objects that are outside the Prisma data model.
+5. Recreated the exact historical `Chunk_content_fts_idx` definition on the rehearsal clone and verified it alongside the course-material indexes, durable-ingestion indexes/table, confidence CHECK constraint, classroom CHECK constraints, one-host partial unique index, foreign keys, and pgvector extension.
+6. Dropped `_prisma_migrations` **only on the rehearsal clone** to simulate an existing schema without a migration ledger. After the object audit and backup/restore check, marked the six known migration IDs applied in chronological order with `prisma migrate resolve --applied`.
+7. Ran `prisma migrate status` (six migrations found; schema up to date), `prisma migrate deploy` (no pending migrations), and `prisma migrate diff` (empty). Re-ran the row/object audit; all synthetic records and migration-only objects remained present.
+
+This rehearsal demonstrates one local, synthetic, no-ledger adoption path and a successful backup restore. It also exposed why migration-ledger status alone is insufficient: custom SQL objects must be independently inventoried and checked. The missing index was repaired only in the clone; the source fixture was not changed.
+
+This is **not** a production-like rehearsal of a real deployment database. Before production rollout, repeat the procedure using a restorable clone of the actual target database, its real migration ledger/checksums, representative data volume, deployment-specific roles/extensions/permissions, and an approved restore/rollback window. Never copy the `migrate resolve` commands from this synthetic run directly to production.
+
+### Follow-up: seventh migration and final adoption rehearsal (2026-12-07)
+
+The six-migration clean-install check revealed that `20261202190000_course_material_upload_metadata` runs before `20261205120000_complete_schema_baseline`. Its guarded `Chunk` index block correctly skips when the table does not yet exist, but no later migration originally recreated the full-text index. Added the forward-only migration `20261207190000_restore_chunk_full_text_index`, using `CREATE INDEX CONCURRENTLY IF NOT EXISTS` after the baseline.
+
+- Applied all seven migrations to a new empty PostgreSQL 16.15 database, `tutoros_classroom_clean_20261207`. Prisma reported all migrations applied and schema up to date; the full-text index definition was verified in `pg_indexes`; the Prisma schema diff was empty.
+- Cloned the original six-migration `tutoros_classroom_ci` fixture into `tutoros_classroom_adoption_forward_20261207`; it contained the classroom schema and synthetic user/course/lesson/classroom/participant records but lacked `Chunk_content_fts_idx`. A custom-format `pg_dump` was restored into `tutoros_classroom_restore_forward_20261207`; the restore retained the synthetic rows and all pre-existing migration-only indexes, CHECK constraints, and pgvector extension.
+- Dropped `_prisma_migrations` only in the forward-adoption clone, after backup/restore and the custom-object audit. Marked the six existing migration IDs applied in chronological order, then ran `prisma migrate deploy`; it applied the seventh forward migration and created the missing full-text index. `migrate status` reported seven migrations and an up-to-date schema; a second `migrate deploy` reported no pending migrations; Prisma schema diff was empty; the final row/object audit passed. The source CI database was not modified.
+
+The original `tutoros_classroom_ci` source database was never modified. This is still a local synthetic rehearsal, not a production-target rehearsal; repeat against a restorable clone of the actual deployment database before rollout.

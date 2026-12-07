@@ -4,17 +4,23 @@ import type { SourceCitation, WhiteboardCommand } from "./index";
 export const CLASSROOM_CONTRACT_VERSION = 1 as const;
 
 export type ClassroomSessionStatus =
-  | "SCHEDULED"
-  | "LIVE"
-  | "PAUSED"
-  | "ENDED"
-  | "CANCELLED";
+  "SCHEDULED" | "LIVE" | "PAUSED" | "ENDED" | "CANCELLED";
+
+export type ClassroomLifecycleAction =
+  "START" | "PAUSE" | "RESUME" | "END" | "CANCEL";
+
+export interface CreateClassroomSessionInput {
+  courseId: string;
+  lessonId?: string;
+  title: string;
+}
+
+export interface JoinClassroomSessionInput {
+  inviteToken: string;
+}
 
 export type ClassroomParticipantRole =
-  | "HOST"
-  | "TEACHER_AGENT"
-  | "STUDENT"
-  | "ASSISTANT_AGENT";
+  "HOST" | "TEACHER_AGENT" | "STUDENT" | "ASSISTANT_AGENT";
 
 export type ClassroomAgentKind =
   | "TEACHER"
@@ -59,6 +65,11 @@ export interface ClassroomSessionSummary {
   startedAt?: string;
   endedAt?: string;
   participantCount: number;
+}
+
+export interface ClassroomSessionDetail {
+  session: ClassroomSessionSummary;
+  participants: ClassroomParticipant[];
 }
 
 export interface ClassroomEvent<TPayload = Record<string, unknown>> {

@@ -60,6 +60,30 @@ enum AnimationStatus {
   FAILED
 }
 
+enum ClassroomSessionStatus {
+  SCHEDULED
+  LIVE
+  PAUSED
+  ENDED
+  CANCELLED
+}
+
+enum ClassroomParticipantRole {
+  HOST
+  TEACHER_AGENT
+  STUDENT
+  ASSISTANT_AGENT
+}
+
+enum ClassroomAgentKind {
+  TEACHER
+  TEACHING_ASSISTANT
+  VISUAL_DEMONSTRATOR
+  ASSESSMENT
+  MENTOR
+  MODERATOR
+}
+
 model User {
   id                    String               @id @default(cuid())
   clerkId               String               @unique
@@ -74,6 +98,8 @@ model User {
   masteryRecords        MasteryRecord[]
   misconceptions        MisconceptionLog[]
   studyRecommendations  StudyRecommendation[]
+  hostedClassrooms       ClassroomSession[]      @relation("ClassroomSessionHost")
+  classroomMemberships   ClassroomParticipant[]
 }
 
 model Course {
@@ -95,6 +121,7 @@ model Course {
   quizzes              Quiz[]
   flashcards           Flashcard[]
   recommendations      StudyRecommendation[]
+  classroomSessions     ClassroomSession[]
 }
 
 model CourseMaterial {
@@ -218,6 +245,7 @@ model Lesson {
   whiteboardEvents    WhiteboardEvent[]
   animationJobs       AnimationJob[]
   quizAttempts        QuizAttempt[]
+  classroomSessions   ClassroomSession[]
 }
 
 model LessonMessage {
@@ -340,4 +368,47 @@ model StudyRecommendation {
   user                User                   @relation(fields: [userId], references: [id])
   course              Course                 @relation(fields: [courseId], references: [id])
   topic               Topic                  @relation(fields: [topicId], references: [id])
+}
+
+model ClassroomSession {
+  id              String                 @id @default(cuid())
+  courseId        String
+  hostUserId      String
+  lessonId        String?
+  title           String
+  status          ClassroomSessionStatus @default(SCHEDULED)
+  inviteTokenHash String?                @unique
+  inviteExpiresAt DateTime?
+  startedAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  course          Course                 @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  host            User                   @relation("ClassroomSessionHost", fields: [hostUserId], references: [id], onDelete: Restrict)
+  lesson          Lesson?                @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  participants    ClassroomParticipant[]
+
+  @@index([hostUserId, status, createdAt])
+  @@index([courseId, status, createdAt])
+}
+
+model ClassroomParticipant {
+  id                     String                   @id @default(cuid())
+  sessionId              String
+  userId                 String?
+  agentId                String?
+  displayName            String
+  role                   ClassroomParticipantRole
+  agentKind              ClassroomAgentKind?
+  realtimeTokenHash      String?                  @unique
+  realtimeTokenExpiresAt DateTime?
+  joinedAt               DateTime                 @default(now())
+  leftAt                 DateTime?
+  session                ClassroomSession         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user                   User?                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, userId])
+  @@unique([sessionId, agentId])
+  @@index([sessionId, role, joinedAt])
+  @@index([userId, joinedAt])
 }
