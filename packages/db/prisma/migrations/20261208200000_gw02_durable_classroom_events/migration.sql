@@ -1,5 +1,6 @@
 -- GW-02: durable, append-only classroom event stream.
 CREATE TYPE "ClassroomEventKind" AS ENUM (
+  'SESSION_CREATED',
   'PARTICIPANT_JOINED',
   'PARTICIPANT_LEFT',
   'SESSION_STARTED',
