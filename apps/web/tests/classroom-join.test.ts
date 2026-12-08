@@ -12,6 +12,9 @@ const db = vi.hoisted(() => ({
   createParticipant: vi.fn(),
   updateParticipant: vi.fn(),
   transaction: vi.fn(),
+  findEvent: vi.fn(),
+  createEvent: vi.fn(),
+  incrementSequence: vi.fn(),
 }));
 
 vi.mock("@tutoros/db/client", () => ({
@@ -61,6 +64,9 @@ describe("classroom invitation join", () => {
       agentKind: null,
       joinedAt: args.data.joinedAt ?? new Date("2026-12-07T09:00:00.000Z"),
     }));
+    db.findEvent.mockResolvedValue(null);
+    db.incrementSequence.mockResolvedValue({ nextEventSequence: 1 });
+    db.createEvent.mockResolvedValue({ id: "event-1" });
     db.findSessionById.mockResolvedValue({
       id: "session-1",
       courseId: "course-1",
@@ -80,12 +86,14 @@ describe("classroom invitation join", () => {
             findFirst: db.findSession,
             updateMany: db.updateSession,
             findUnique: db.findSessionById,
+            update: db.incrementSequence,
           },
           classroomParticipant: {
             findUnique: db.findParticipant,
             create: db.createParticipant,
             update: db.updateParticipant,
           },
+          classroomEvent: { findUnique: db.findEvent, create: db.createEvent },
         }),
     );
   });

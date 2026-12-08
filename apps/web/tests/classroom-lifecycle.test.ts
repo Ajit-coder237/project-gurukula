@@ -10,6 +10,9 @@ const db = vi.hoisted(() => ({
   updateParticipants: vi.fn(),
   findSessionById: vi.fn(),
   transaction: vi.fn(),
+  findEvent: vi.fn(),
+  createEvent: vi.fn(),
+  incrementSequence: vi.fn(),
 }));
 
 vi.mock("@tutoros/db/client", () => ({
@@ -83,6 +86,9 @@ describe("classroom lifecycle API", () => {
     db.findSession.mockResolvedValue({ id: "session-1", status: "LIVE" });
     db.updateSession.mockResolvedValue({ count: 1 });
     db.updateParticipants.mockResolvedValue({ count: 2 });
+    db.findEvent.mockResolvedValue(null);
+    db.incrementSequence.mockResolvedValue({ nextEventSequence: 1 });
+    db.createEvent.mockResolvedValue({ id: "event-1" });
     db.findSessionById.mockResolvedValue({
       id: "session-1",
       courseId: "course-1",
@@ -101,8 +107,10 @@ describe("classroom lifecycle API", () => {
           classroomSession: {
             updateMany: db.updateSession,
             findUnique: db.findSessionById,
+            update: db.incrementSequence,
           },
           classroomParticipant: { updateMany: db.updateParticipants },
+          classroomEvent: { findUnique: db.findEvent, create: db.createEvent },
         }),
     );
   });

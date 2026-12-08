@@ -38,6 +38,7 @@ describe("shared TutorOS types", () => {
       contractVersion: 1,
       eventId: "evt_1",
       sessionId: "session_1",
+      commandId: "cmd_1",
       sequence: 1,
       kind: "LEARNER_MESSAGE",
       actorParticipantId: "student_1",
