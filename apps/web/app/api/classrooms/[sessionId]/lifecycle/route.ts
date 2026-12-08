@@ -76,6 +76,15 @@ export async function POST(
 
   const updated = await prisma
     .$transaction(async (tx) => {
+      // Resolve the event actor before mutating the session. Returning null
+      // from a Prisma transaction callback commits; it does not roll back.
+      // Keeping this guard first prevents a state change without its audit event.
+      const hostParticipant = await tx.classroomParticipant.findFirst({
+        where: { sessionId: current.id, userId: user.id, leftAt: null },
+        select: { id: true },
+      });
+      if (!hostParticipant) return null;
+
       const result = await tx.classroomSession.updateMany({
         where: {
           id: current.id,
@@ -95,12 +104,6 @@ export async function POST(
           },
         });
       }
-
-      const hostParticipant = await tx.classroomParticipant.findFirst({
-        where: { sessionId: current.id, userId: user.id, leftAt: null },
-        select: { id: true },
-      });
-      if (!hostParticipant) return null;
 
       const eventKind = {
         START: "SESSION_STARTED",

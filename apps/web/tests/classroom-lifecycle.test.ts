@@ -174,6 +174,20 @@ describe("classroom lifecycle API", () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
+  it("does not change lifecycle state when the host participant record is missing", async () => {
+    db.findHostParticipant.mockResolvedValue(null);
+
+    const response = await POST(request("END"), context);
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "Classroom state changed; refresh and retry",
+    });
+    expect(db.updateSession).not.toHaveBeenCalled();
+    expect(db.updateParticipants).not.toHaveBeenCalled();
+    expect(db.createEvent).not.toHaveBeenCalled();
+  });
+
   it("ends a live session atomically and revokes invitation/realtime credentials", async () => {
     const response = await POST(request("END"), context);
     const body = await response.json();

@@ -57,12 +57,19 @@ function isForeignKeyViolation(error: unknown): boolean {
 async function withSerializationRetry<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
+  const maxAttempts = 32;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       return await operation();
     } catch (error) {
-      if (!isSerializationConflict(error) || attempt === 7) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 10 * 2 ** attempt));
+      if (!isSerializationConflict(error) || attempt === maxAttempts - 1) {
+        throw error;
+      }
+      // Bounded exponential backoff with jitter prevents concurrent writers
+      // from retrying in lockstep against the same session row.
+      const backoffMs = Math.min(250, 5 * 2 ** Math.min(attempt, 5));
+      const jitterMs = Math.floor(Math.random() * 20);
+      await new Promise((resolve) => setTimeout(resolve, backoffMs + jitterMs));
     }
   }
   throw new Error("Unreachable serialization retry state");
