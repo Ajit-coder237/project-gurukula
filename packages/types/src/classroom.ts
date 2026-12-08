@@ -31,6 +31,7 @@ export type ClassroomAgentKind =
   | "MODERATOR";
 
 export type ClassroomEventKind =
+  | "SESSION_CREATED"
   | "PARTICIPANT_JOINED"
   | "PARTICIPANT_LEFT"
   | "SESSION_STARTED"
