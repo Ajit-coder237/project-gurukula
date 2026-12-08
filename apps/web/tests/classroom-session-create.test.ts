@@ -8,6 +8,10 @@ const db = vi.hoisted(() => ({
   findCourse: vi.fn(),
   findLesson: vi.fn(),
   createSession: vi.fn(),
+  transaction: vi.fn(),
+  findEvent: vi.fn(),
+  createEvent: vi.fn(),
+  incrementSequence: vi.fn(),
 }));
 
 vi.mock("@tutoros/db/client", () => ({
@@ -15,6 +19,7 @@ vi.mock("@tutoros/db/client", () => ({
     course: { findFirst: db.findCourse },
     lesson: { findFirst: db.findLesson },
     classroomSession: { create: db.createSession },
+    $transaction: db.transaction,
   },
 }));
 vi.mock("@/lib/auth", () => ({
@@ -44,6 +49,15 @@ describe("classroom session creation", () => {
     } as never);
     db.findCourse.mockResolvedValue({ id: "course-owned" });
     db.findLesson.mockResolvedValue({ id: "lesson-owned" });
+    db.findEvent.mockResolvedValue(null);
+    db.incrementSequence.mockResolvedValue({ nextEventSequence: 1 });
+    db.createEvent.mockResolvedValue({ id: "event-1" });
+    db.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
+      callback({
+        classroomSession: { create: db.createSession, update: db.incrementSequence },
+        classroomEvent: { findUnique: db.findEvent, create: db.createEvent },
+      }),
+    );
     db.createSession.mockImplementation(async (args: any) => ({
       id: "session-1",
       courseId: args.data.courseId,

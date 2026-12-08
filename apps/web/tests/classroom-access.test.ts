@@ -8,6 +8,10 @@ const db = vi.hoisted(() => ({
   findSession: vi.fn(),
   findSessionById: vi.fn(),
   updateParticipant: vi.fn(),
+  transaction: vi.fn(),
+  findEvent: vi.fn(),
+  createEvent: vi.fn(),
+  incrementSequence: vi.fn(),
 }));
 
 vi.mock("@tutoros/db/client", () => ({
@@ -17,6 +21,7 @@ vi.mock("@tutoros/db/client", () => ({
       findUnique: db.findSessionById,
     },
     classroomParticipant: { updateMany: db.updateParticipant },
+    $transaction: db.transaction,
   },
 }));
 vi.mock("@/lib/auth", () => ({
@@ -39,6 +44,16 @@ describe("classroom participant access", () => {
       status: "LIVE",
     });
     db.updateParticipant.mockResolvedValue({ count: 1 });
+    db.findEvent.mockResolvedValue(null);
+    db.incrementSequence.mockResolvedValue({ nextEventSequence: 1 });
+    db.createEvent.mockResolvedValue({ id: "event-1" });
+    db.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
+      callback({
+        classroomParticipant: { updateMany: db.updateParticipant },
+        classroomEvent: { findUnique: db.findEvent, create: db.createEvent },
+        classroomSession: { update: db.incrementSequence },
+      }),
+    );
   });
 
   it("requires authentication before reading a session", async () => {

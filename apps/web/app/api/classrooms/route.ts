@@ -13,6 +13,8 @@ import {
 } from "../../../lib/classroom/security";
 import { toClassroomSessionSummary } from "../../../lib/classroom/serializers";
 import { ZodError } from "zod";
+import { randomUUID } from "node:crypto";
+import { appendClassroomEvent } from "../../../lib/classroom/events";
 
 export async function POST(request: Request) {
   if (!isSameOriginRequest(request)) {
@@ -72,7 +74,8 @@ export async function POST(request: Request) {
     now.getTime() + CLASSROOM_PARTICIPANT_TOKEN_TTL_MS,
   );
 
-  const session = await prisma.classroomSession.create({
+  const session = await prisma.$transaction(async (tx) => {
+    const created = await tx.classroomSession.create({
     data: {
       courseId: course.id,
       hostUserId: user.id,
@@ -96,6 +99,28 @@ export async function POST(request: Request) {
         select: { participants: { where: { leftAt: null } } },
       },
     },
+    });
+
+    await appendClassroomEvent(tx, {
+      sessionId: created.id,
+      commandId: randomUUID(),
+      kind: "SESSION_CREATED",
+      actorParticipantId: user.id,
+      payload: { title: created.title, courseId: created.courseId },
+    });
+    await appendClassroomEvent(tx, {
+      sessionId: created.id,
+      commandId: randomUUID(),
+      kind: "PARTICIPANT_JOINED",
+      actorParticipantId: user.id,
+      payload: {
+        participantId: user.id,
+        displayName: user.name?.trim() || "Host",
+        role: "HOST",
+        joinedAt: now.toISOString(),
+      },
+    });
+    return created;
   });
 
   return Response.json(

@@ -15,6 +15,8 @@ import {
   toClassroomSessionSummary,
 } from "../../../../../lib/classroom/serializers";
 import { ZodError } from "zod";
+import { randomUUID } from "node:crypto";
+import { appendClassroomEvent } from "../../../../../lib/classroom/events";
 
 const JOINABLE_STATUSES = ["SCHEDULED", "LIVE", "PAUSED"] as const;
 
@@ -114,6 +116,21 @@ export async function POST(
                 realtimeTokenExpiresAt: tokenExpiresAt,
               },
             });
+
+        if (!existingParticipant || existingParticipant.leftAt !== null) {
+          await appendClassroomEvent(tx, {
+            sessionId: candidate.id,
+            commandId: randomUUID(),
+            kind: "PARTICIPANT_JOINED",
+            actorParticipantId: user.id,
+            payload: {
+              participantId: user.id,
+              displayName: participant.displayName,
+              role: participant.role,
+              joinedAt: now.toISOString(),
+            },
+          });
+        }
 
         const session = await tx.classroomSession.findUnique({
           where: { id: candidate.id },

@@ -1,6 +1,8 @@
 import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
 import { isSameOriginRequest } from "../../../../../lib/classroom/security";
+import { randomUUID } from "node:crypto";
+import { appendClassroomEvent } from "../../../../../lib/classroom/events";
 
 export async function POST(
   request: Request,
@@ -37,17 +39,29 @@ export async function POST(
   }
 
   const leftAt = new Date();
-  const result = await prisma.classroomParticipant.updateMany({
-    where: {
-      sessionId,
-      userId: user.id,
-      leftAt: null,
-    },
-    data: {
-      leftAt,
-      realtimeTokenHash: null,
-      realtimeTokenExpiresAt: null,
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    const updated = await tx.classroomParticipant.updateMany({
+      where: {
+        sessionId,
+        userId: user.id,
+        leftAt: null,
+      },
+      data: {
+        leftAt,
+        realtimeTokenHash: null,
+        realtimeTokenExpiresAt: null,
+      },
+    });
+    if (updated.count === 1) {
+      await appendClassroomEvent(tx, {
+        sessionId,
+        commandId: randomUUID(),
+        kind: "PARTICIPANT_LEFT",
+        actorParticipantId: user.id,
+        payload: { participantId: user.id, leftAt: leftAt.toISOString() },
+      });
+    }
+    return updated;
   });
 
   if (result.count !== 1) {
