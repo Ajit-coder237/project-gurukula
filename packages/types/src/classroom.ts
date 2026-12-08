@@ -81,6 +81,7 @@ export interface ClassroomEvent<TPayload = Record<string, unknown>> {
   kind: ClassroomEventKind;
   actorParticipantId: string;
   occurredAt: string;
+  commandId: string;
   payload: TPayload;
 }
 
@@ -125,4 +126,12 @@ export interface ClassroomCommandEnvelope<TPayload = Record<string, unknown>> {
   sessionId: string;
   expectedSequence?: number;
   payload: TPayload;
+}
+
+
+export interface ClassroomEventPage {
+  sessionId: string;
+  events: ClassroomEvent[];
+  nextCursor: ClassroomCursor;
+  hasMore: boolean;
 }
