@@ -91,7 +91,8 @@ export async function POST(
       commandId: randomUUID(),
       kind: payload.action === "START" ? "SESSION_STARTED"
         : payload.action === "PAUSE" ? "SESSION_PAUSED"
-        : payload.action === "RESUME" ? "SESSION_RESUMED" : "SESSION_ENDED",
+        : payload.action === "RESUME" ? "SESSION_RESUMED"
+        : payload.action === "CANCEL" ? "SESSION_CANCELLED" : "SESSION_ENDED",
       actorParticipantId: user.id,
       payload: { action: payload.action, previousStatus: current.status, status: transition.status },
     });
