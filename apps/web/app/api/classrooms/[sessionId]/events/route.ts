@@ -152,33 +152,41 @@ export async function POST(
     );
 
   try {
-    const result = await prisma.$transaction(
-      async (tx) => {
-        const command = {
-          sessionId,
-          commandId: input.commandId,
-          kind: input.kind,
-          actorParticipantId: user.id,
-          payload: input.payload,
-        };
-        // Resolve a previously committed command before checking current
-        // lifecycle state so a delayed retry remains idempotent after END.
-        const existing = await tx.classroomEvent.findUnique({
-          where: {
-            sessionId_commandId: { sessionId, commandId: input.commandId },
-          },
-        });
-        if (existing) return appendClassroomEvent(tx, command);
+    const result = await prisma.$transaction(async (tx) => {
+      // Acquire the session row lock before reading lifecycle state. The same
+      // row is updated by appendClassroomEvent, so this establishes one
+      // linearization point against host pause/end/cancel transitions without
+      // making every concurrent writer fight a Serializable snapshot.
+      await tx.$queryRaw`
+        SELECT "id"
+        FROM "ClassroomSession"
+        WHERE "id" = ${sessionId}
+        FOR UPDATE
+      `;
 
-        const session = await tx.classroomSession.findUnique({
-          where: { id: sessionId },
-          select: { status: true },
-        });
-        if (!session || session.status !== "LIVE") return null;
-        return appendClassroomEvent(tx, command);
-      },
-      { isolationLevel: "Serializable" },
-    );
+      const command = {
+        sessionId,
+        commandId: input.commandId,
+        kind: input.kind,
+        actorParticipantId: user.id,
+        payload: input.payload,
+      };
+      // Resolve a previously committed command before checking current
+      // lifecycle state so a delayed retry remains idempotent after END.
+      const existing = await tx.classroomEvent.findUnique({
+        where: {
+          sessionId_commandId: { sessionId, commandId: input.commandId },
+        },
+      });
+      if (existing) return appendClassroomEvent(tx, command);
+
+      const session = await tx.classroomSession.findUnique({
+        where: { id: sessionId },
+        select: { status: true },
+      });
+      if (!session || session.status !== "LIVE") return null;
+      return appendClassroomEvent(tx, command);
+    });
 
     if (!result)
       return Response.json(

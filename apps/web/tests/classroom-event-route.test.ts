@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
   incrementSequence: vi.fn(),
   findSessionById: vi.fn(),
   transaction: vi.fn(),
+  lockSession: vi.fn(),
 }));
 
 vi.mock("@tutoros/db/client", () => ({
@@ -65,6 +66,7 @@ describe("classroom event API", () => {
     db.findEvents.mockResolvedValue([event]);
     db.findEvent.mockResolvedValue(null);
     db.findSessionById.mockResolvedValue({ status: "LIVE" });
+    db.lockSession.mockResolvedValue([{ id: "session-1" }]);
     db.incrementSequence.mockResolvedValue({ nextEventSequence: 3 });
     db.createEvent.mockResolvedValue(event);
     db.transaction.mockImplementation(
@@ -75,6 +77,7 @@ describe("classroom event API", () => {
             findUnique: db.findSessionById,
             update: db.incrementSequence,
           },
+          $queryRaw: db.lockSession,
         }),
     );
   });
@@ -183,6 +186,23 @@ describe("classroom event API", () => {
 
     expect(response.status).toBe(413);
     expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("locks the session row before rejecting a new event after session end", async () => {
+    db.findSessionById.mockResolvedValue({ status: "ENDED" });
+
+    const response = await POST(
+      request({
+        commandId: "command-after-end",
+        kind: "LEARNER_MESSAGE",
+        payload: { message: "Too late" },
+      }),
+      context,
+    );
+
+    expect(response.status).toBe(409);
+    expect(db.lockSession).toHaveBeenCalledOnce();
+    expect(db.incrementSequence).not.toHaveBeenCalled();
   });
 
   it("returns the original event for a delayed idempotent retry after session end", async () => {

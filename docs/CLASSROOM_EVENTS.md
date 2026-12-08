@@ -11,6 +11,7 @@ The event log is the source of truth for replay. Realtime delivery is an optimiz
 - Each session owns a monotonically increasing `nextEventSequence` counter.
 - Writers increment the counter and insert the corresponding event in one PostgreSQL transaction.
 - Updating the session row serializes sequence allocation for that session. Different sessions remain independent.
+- The event API acquires that same row lock before checking whether the session is LIVE. Under PostgreSQL READ COMMITTED, this makes the lifecycle check and append linearizable against pause/end/cancel transitions without forcing competing writers to restart Serializable snapshots.
 - Unique constraints on `(sessionId, sequence)` and `(sessionId, commandId)` are final integrity guards.
 - A client must create one stable `commandId` per logical command and reuse it for retries. A command ID must never be reused for different content.
 - The append service compares normalized JSON object content, so key ordering does not change idempotency.
@@ -41,6 +42,7 @@ The event log is the source of truth for replay. Realtime delivery is an optimiz
 No automatic event deletion or compaction is enabled.
 
 Before compaction is considered, implement a versioned snapshot model with at least:
+
 - `sessionId`
 - `throughSequence` (the highest event sequence included)
 - `contractVersion`
@@ -51,6 +53,7 @@ Before compaction is considered, implement a versioned snapshot model with at le
 The snapshot and its `throughSequence` must be written atomically after replaying a contiguous event range. Recovery must load the newest supported snapshot and replay every subsequent event. A snapshot is an optimization, never a replacement for the event log until restore tests prove equivalence.
 
 Do not delete events before all of the following exist:
+
 1. Snapshot creation and schema-version compatibility tests.
 2. Snapshot checksum and contiguous-sequence verification.
 3. Replay equivalence tests comparing snapshot-plus-tail against full replay.

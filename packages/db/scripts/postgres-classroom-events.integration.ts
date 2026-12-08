@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Prisma, PrismaClient } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
 import {
   appendClassroomEvent,
   ClassroomIdempotencyConflictError,
@@ -143,13 +143,8 @@ async function main() {
       commandId: string,
       payload: Record<string, unknown>,
     ) {
-      return db!.$transaction(
-        (tx) =>
-          appendClassroomEvent(
-            tx,
-            inputFor(targetSessionId, commandId, payload),
-          ),
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      return db!.$transaction((tx) =>
+        appendClassroomEvent(tx, inputFor(targetSessionId, commandId, payload)),
       );
     }
 
