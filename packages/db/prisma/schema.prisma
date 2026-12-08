@@ -84,6 +84,21 @@ enum ClassroomAgentKind {
   MODERATOR
 }
 
+enum ClassroomEventKind {
+  PARTICIPANT_JOINED
+  PARTICIPANT_LEFT
+  SESSION_STARTED
+  SESSION_PAUSED
+  SESSION_RESUMED
+  SESSION_ENDED
+  LEARNER_MESSAGE
+  TEACHER_TURN
+  WHITEBOARD_COMMAND
+  CHECK_FOR_UNDERSTANDING
+  ASSESSMENT_SUBMITTED
+  MODERATION_NOTICE
+}
+
 model User {
   id                    String               @id @default(cuid())
   clerkId               String               @unique
@@ -383,10 +398,12 @@ model ClassroomSession {
   endedAt         DateTime?
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
+  nextEventSequence Int                  @default(0)
   course          Course                 @relation(fields: [courseId], references: [id], onDelete: Restrict)
   host            User                   @relation("ClassroomSessionHost", fields: [hostUserId], references: [id], onDelete: Restrict)
   lesson          Lesson?                @relation(fields: [lessonId], references: [id], onDelete: SetNull)
   participants    ClassroomParticipant[]
+  events          ClassroomEvent[]
 
   @@index([hostUserId, status, createdAt])
   @@index([courseId, status, createdAt])
@@ -411,4 +428,21 @@ model ClassroomParticipant {
   @@unique([sessionId, agentId])
   @@index([sessionId, role, joinedAt])
   @@index([userId, joinedAt])
+}
+
+
+model ClassroomEvent {
+  id                 String             @id @default(cuid())
+  sessionId          String
+  sequence           Int
+  commandId          String
+  kind               ClassroomEventKind
+  actorParticipantId String
+  payload            Json
+  occurredAt         DateTime           @default(now())
+  session            ClassroomSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, sequence])
+  @@unique([sessionId, commandId])
+  @@index([sessionId, occurredAt])
 }
