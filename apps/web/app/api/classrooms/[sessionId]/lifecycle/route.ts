@@ -7,6 +7,7 @@ import {
 import { getClassroomLifecycleTransition } from "../../../../../lib/classroom/lifecycle";
 import { isSameOriginRequest } from "../../../../../lib/classroom/security";
 import { toClassroomSessionSummary } from "../../../../../lib/classroom/serializers";
+import { appendClassroomEvent } from "../../../../../lib/classroom/events";
 import { ZodError } from "zod";
 
 export async function POST(
@@ -73,36 +74,75 @@ export async function POST(
     ...(isTerminal ? { inviteTokenHash: null, inviteExpiresAt: null } : {}),
   };
 
-  const updated = await prisma.$transaction(async (tx) => {
-    const result = await tx.classroomSession.updateMany({
-      where: {
-        id: current.id,
-        hostUserId: user.id,
-        status: current.status,
-      },
-      data,
-    });
-    if (result.count !== 1) return null;
+  const updated = await prisma
+    .$transaction(async (tx) => {
+      // Resolve the event actor before mutating the session. Returning null
+      // from a Prisma transaction callback commits; it does not roll back.
+      // Keeping this guard first prevents a state change without its audit event.
+      const hostParticipant = await tx.classroomParticipant.findFirst({
+        where: { sessionId: current.id, userId: user.id, leftAt: null },
+        select: { id: true },
+      });
+      if (!hostParticipant) return null;
 
-    if (isTerminal) {
-      await tx.classroomParticipant.updateMany({
-        where: { sessionId: current.id },
-        data: {
-          realtimeTokenHash: null,
-          realtimeTokenExpiresAt: null,
+      const result = await tx.classroomSession.updateMany({
+        where: {
+          id: current.id,
+          hostUserId: user.id,
+          status: current.status,
+        },
+        data,
+      });
+      if (result.count !== 1) return null;
+
+      if (isTerminal) {
+        await tx.classroomParticipant.updateMany({
+          where: { sessionId: current.id },
+          data: {
+            realtimeTokenHash: null,
+            realtimeTokenExpiresAt: null,
+          },
+        });
+      }
+
+      const eventKind = {
+        START: "SESSION_STARTED",
+        PAUSE: "SESSION_PAUSED",
+        RESUME: "SESSION_RESUMED",
+        END: "SESSION_ENDED",
+        CANCEL: "SESSION_CANCELLED",
+      } as const;
+      await appendClassroomEvent(tx, {
+        sessionId: current.id,
+        actorParticipantRecordId: hostParticipant.id,
+        kind: eventKind[payload.action],
+        payload: {
+          fromStatus: current.status,
+          toStatus: transition.status,
+          action: payload.action,
         },
       });
-    }
 
-    return tx.classroomSession.findUnique({
-      where: { id: current.id },
-      include: {
-        _count: {
-          select: { participants: { where: { leftAt: null } } },
+      return tx.classroomSession.findUnique({
+        where: { id: current.id },
+        include: {
+          _count: {
+            select: { participants: { where: { leftAt: null } } },
+          },
         },
-      },
+      });
+    })
+    .catch((error: unknown) => {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2034"
+      ) {
+        return null;
+      }
+      throw error;
     });
-  });
 
   if (!updated) {
     return Response.json(

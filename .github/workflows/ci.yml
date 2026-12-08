@@ -82,5 +82,10 @@ jobs:
           ALLOW_DISPOSABLE_POSTGRES_SCHEMA: "1"
         run: pnpm --filter @tutoros/db test:postgres:assessment
 
+      - name: Verify PostgreSQL classroom event ordering and replay
+        env:
+          ALLOW_DISPOSABLE_POSTGRES_SCHEMA: "1"
+        run: pnpm --filter @tutoros/db test:postgres:classroom
+
       - name: Build production applications and packages
         run: pnpm build

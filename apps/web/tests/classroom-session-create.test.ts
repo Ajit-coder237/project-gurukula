@@ -8,6 +8,10 @@ const db = vi.hoisted(() => ({
   findCourse: vi.fn(),
   findLesson: vi.fn(),
   createSession: vi.fn(),
+  findExistingEvent: vi.fn(),
+  incrementSequence: vi.fn(),
+  createEvent: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("@tutoros/db/client", () => ({
@@ -15,6 +19,7 @@ vi.mock("@tutoros/db/client", () => ({
     course: { findFirst: db.findCourse },
     lesson: { findFirst: db.findLesson },
     classroomSession: { create: db.createSession },
+    $transaction: db.transaction,
   },
 }));
 vi.mock("@/lib/auth", () => ({
@@ -55,7 +60,28 @@ describe("classroom session creation", () => {
       startedAt: null,
       endedAt: null,
       _count: { participants: 1 },
+      participants: [{ id: "host-participant-1" }],
     }));
+    db.findExistingEvent.mockResolvedValue(null);
+    db.incrementSequence.mockResolvedValue({ lastEventSequence: 1 });
+    db.createEvent.mockImplementation(async (args: any) => ({
+      id: "event-1",
+      ...args.data,
+      occurredAt: args.data.occurredAt ?? new Date(),
+    }));
+    db.transaction.mockImplementation(
+      async (callback: (tx: unknown) => unknown) =>
+        callback({
+          classroomSession: {
+            create: db.createSession,
+            update: db.incrementSequence,
+          },
+          classroomEvent: {
+            findUnique: db.findExistingEvent,
+            create: db.createEvent,
+          },
+        }),
+    );
   });
 
   it("rejects cross-origin requests before resolving the user", async () => {
@@ -177,6 +203,15 @@ describe("classroom session creation", () => {
     expect(createArgs.data.inviteTokenHash).not.toBe(body.inviteToken);
     expect(createArgs.data.participants.create.realtimeTokenHash).not.toBe(
       body.joinGrant.token,
+    );
+    expect(db.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sessionId: "session-1",
+          actorParticipantRecordId: "host-participant-1",
+          kind: "SESSION_CREATED",
+        }),
+      }),
     );
   });
 });

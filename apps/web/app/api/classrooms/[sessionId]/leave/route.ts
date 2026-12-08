@@ -1,5 +1,6 @@
 import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
+import { appendClassroomEvent } from "../../../../../lib/classroom/events";
 import { isSameOriginRequest } from "../../../../../lib/classroom/security";
 
 export async function POST(
@@ -37,20 +38,56 @@ export async function POST(
   }
 
   const leftAt = new Date();
-  const result = await prisma.classroomParticipant.updateMany({
-    where: {
-      sessionId,
-      userId: user.id,
-      leftAt: null,
-    },
-    data: {
-      leftAt,
-      realtimeTokenHash: null,
-      realtimeTokenExpiresAt: null,
-    },
-  });
+  const result = await prisma
+    .$transaction(
+      async (tx) => {
+        const participant = await tx.classroomParticipant.findFirst({
+          where: { sessionId, userId: user.id, leftAt: null },
+          select: { id: true },
+        });
+        if (!participant) return false;
 
-  if (result.count !== 1) {
+        const updated = await tx.classroomParticipant.updateMany({
+          where: { id: participant.id, leftAt: null },
+          data: {
+            leftAt,
+            realtimeTokenHash: null,
+            realtimeTokenExpiresAt: null,
+          },
+        });
+        if (updated.count !== 1) return false;
+
+        await appendClassroomEvent(tx, {
+          sessionId,
+          actorParticipantRecordId: participant.id,
+          kind: "PARTICIPANT_LEFT",
+          payload: { participantId: user.id },
+          occurredAt: leftAt,
+        });
+        return true;
+      },
+      { isolationLevel: "Serializable" },
+    )
+    .catch((error: unknown) => {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2034"
+      ) {
+        return null;
+      }
+      throw error;
+    });
+
+  if (result === null) {
+    return Response.json(
+      { error: "Classroom changed while leaving; refresh and retry" },
+      { status: 409 },
+    );
+  }
+
+  if (!result) {
     return Response.json(
       { error: "Active classroom membership not found" },
       { status: 404 },

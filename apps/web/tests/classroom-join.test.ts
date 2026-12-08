@@ -11,6 +11,9 @@ const db = vi.hoisted(() => ({
   findParticipant: vi.fn(),
   createParticipant: vi.fn(),
   updateParticipant: vi.fn(),
+  findExistingEvent: vi.fn(),
+  incrementSequence: vi.fn(),
+  createEvent: vi.fn(),
   transaction: vi.fn(),
 }));
 
@@ -43,6 +46,13 @@ describe("classroom invitation join", () => {
     });
     db.updateSession.mockResolvedValue({ count: 1 });
     db.findParticipant.mockResolvedValue(null);
+    db.findExistingEvent.mockResolvedValue(null);
+    db.incrementSequence.mockResolvedValue({ lastEventSequence: 1 });
+    db.createEvent.mockImplementation(async (args: any) => ({
+      id: "event-1",
+      ...args.data,
+      occurredAt: args.data.occurredAt ?? new Date(),
+    }));
     db.createParticipant.mockImplementation(async (args: any) => ({
       id: "participant-1",
       userId: args.data.userId,
@@ -80,11 +90,16 @@ describe("classroom invitation join", () => {
             findFirst: db.findSession,
             updateMany: db.updateSession,
             findUnique: db.findSessionById,
+            update: db.incrementSequence,
           },
           classroomParticipant: {
             findUnique: db.findParticipant,
             create: db.createParticipant,
             update: db.updateParticipant,
+          },
+          classroomEvent: {
+            findUnique: db.findExistingEvent,
+            create: db.createEvent,
           },
         }),
     );
@@ -192,6 +207,15 @@ describe("classroom invitation join", () => {
         realtimeTokenHash: hashClassroomSecret(body.joinGrant.token),
       }),
     });
+    expect(db.createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sessionId: "session-1",
+          actorParticipantRecordId: "participant-1",
+          kind: "PARTICIPANT_JOINED",
+        }),
+      }),
+    );
     expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: "Serializable",
     });
@@ -217,6 +241,7 @@ describe("classroom invitation join", () => {
 
     expect(response.status).toBe(200);
     expect(db.createParticipant).not.toHaveBeenCalled();
+    expect(db.createEvent).not.toHaveBeenCalled();
     expect(db.updateParticipant).toHaveBeenCalledWith({
       where: { id: "participant-1" },
       data: expect.objectContaining({
