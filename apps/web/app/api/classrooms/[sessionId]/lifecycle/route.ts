@@ -8,6 +8,8 @@ import { getClassroomLifecycleTransition } from "../../../../../lib/classroom/li
 import { isSameOriginRequest } from "../../../../../lib/classroom/security";
 import { toClassroomSessionSummary } from "../../../../../lib/classroom/serializers";
 import { ZodError } from "zod";
+import { randomUUID } from "node:crypto";
+import { appendClassroomEvent } from "../../../../../lib/classroom/events";
 
 export async function POST(
   request: Request,
@@ -83,6 +85,16 @@ export async function POST(
       data,
     });
     if (result.count !== 1) return null;
+
+    await appendClassroomEvent(tx, {
+      sessionId: current.id,
+      commandId: randomUUID(),
+      kind: payload.action === "START" ? "SESSION_STARTED"
+        : payload.action === "PAUSE" ? "SESSION_PAUSED"
+        : payload.action === "RESUME" ? "SESSION_RESUMED" : "SESSION_ENDED",
+      actorParticipantId: user.id,
+      payload: { action: payload.action, previousStatus: current.status, status: transition.status },
+    });
 
     if (isTerminal) {
       await tx.classroomParticipant.updateMany({
