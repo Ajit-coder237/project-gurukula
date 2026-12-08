@@ -105,18 +105,26 @@ export async function POST(
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const session = await tx.classroomSession.findUnique({
-        where: { id: sessionId },
-        select: { status: true },
-      });
-      if (!session || !["LIVE", "PAUSED"].includes(session.status)) return null;
-      return appendClassroomEvent(tx, {
+      const command = {
         sessionId,
         commandId: input.commandId,
         kind: input.kind,
         actorParticipantId: user.id,
         payload: input.payload,
+      };
+      // Resolve a previously committed command before checking current
+      // lifecycle state so a delayed retry remains idempotent after END.
+      const existing = await tx.classroomEvent.findUnique({
+        where: { sessionId_commandId: { sessionId, commandId: input.commandId } },
       });
+      if (existing) return appendClassroomEvent(tx, command);
+
+      const session = await tx.classroomSession.findUnique({
+        where: { id: sessionId },
+        select: { status: true },
+      });
+      if (!session || session.status !== "LIVE") return null;
+      return appendClassroomEvent(tx, command);
     }, { isolationLevel: "Serializable" });
 
     if (!result) return Response.json({ error: "Classroom is not accepting events" }, { status: 409 });
@@ -144,7 +152,20 @@ export async function POST(
       });
       if (existing && existing.kind === input.kind && existing.actorParticipantId === user.id &&
           JSON.stringify(existing.payload) === JSON.stringify(input.payload)) {
-        return Response.json({ event: existing, duplicate: true }, { status: 200, headers: { "Cache-Control": "no-store" } });
+        return Response.json({
+          event: {
+            contractVersion: 1,
+            eventId: existing.id,
+            sessionId: existing.sessionId,
+            sequence: existing.sequence,
+            commandId: existing.commandId,
+            kind: existing.kind,
+            actorParticipantId: existing.actorParticipantId,
+            occurredAt: existing.occurredAt.toISOString(),
+            payload: existing.payload,
+          },
+          duplicate: true,
+        }, { status: 200, headers: { "Cache-Control": "no-store" } });
       }
       return Response.json({ error: "Command ID conflicts with an existing event" }, { status: 409 });
     }
