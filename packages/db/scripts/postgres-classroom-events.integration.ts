@@ -158,7 +158,7 @@ async function main() {
       commandId: string,
       payload: Record<string, unknown>,
     ) {
-      for (let attempt = 0; attempt < 8; attempt += 1) {
+      for (let attempt = 0; attempt < 24; attempt += 1) {
         try {
           return await appendOnce(targetSessionId, commandId, payload);
         } catch (error) {
@@ -183,10 +183,12 @@ async function main() {
             return { event: existing, duplicate: true };
           }
 
-          if (attempt === 7) throw error;
-          await new Promise((resolve) =>
-            setTimeout(resolve, 10 * (attempt + 1)),
-          );
+          if (attempt === 23) throw error;
+          // Full-jitter exponential backoff prevents a thundering herd of
+          // serializable retries from colliding on the same session row.
+          const ceilingMs = Math.min(500, 15 * 2 ** Math.min(attempt, 5));
+          const delayMs = Math.floor(ceilingMs * (0.5 + Math.random()));
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
         }
       }
       throw new Error("Unreachable retry state");
