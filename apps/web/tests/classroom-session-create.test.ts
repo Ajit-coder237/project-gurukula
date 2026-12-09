@@ -52,11 +52,15 @@ describe("classroom session creation", () => {
     db.findEvent.mockResolvedValue(null);
     db.incrementSequence.mockResolvedValue({ nextEventSequence: 1 });
     db.createEvent.mockResolvedValue({ id: "event-1" });
-    db.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
-      callback({
-        classroomSession: { create: db.createSession, update: db.incrementSequence },
-        classroomEvent: { findUnique: db.findEvent, create: db.createEvent },
-      }),
+    db.transaction.mockImplementation(
+      async (callback: (tx: unknown) => unknown) =>
+        callback({
+          classroomSession: {
+            create: db.createSession,
+            update: db.incrementSequence,
+          },
+          classroomEvent: { findUnique: db.findEvent, create: db.createEvent },
+        }),
     );
     db.createSession.mockImplementation(async (args: any) => ({
       id: "session-1",
@@ -68,7 +72,7 @@ describe("classroom session creation", () => {
       createdAt: new Date("2026-12-07T10:00:00.000Z"),
       startedAt: null,
       endedAt: null,
-      _count: { participants: 1 },
+      _count: { participants: 2 },
     }));
   });
 
@@ -161,7 +165,7 @@ describe("classroom session creation", () => {
       lessonId: "lesson-owned",
       hostParticipantId: "host-1",
       status: "SCHEDULED",
-      participantCount: 1,
+      participantCount: 2,
     });
     expect(body.inviteToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(body.joinGrant).toMatchObject({
@@ -180,17 +184,40 @@ describe("classroom session creation", () => {
       status: "SCHEDULED",
       inviteTokenHash: hashClassroomSecret(body.inviteToken),
       participants: {
-        create: {
-          userId: "host-1",
-          displayName: "Course Host",
-          role: "HOST",
-          realtimeTokenHash: hashClassroomSecret(body.joinGrant.token),
-        },
+        create: expect.arrayContaining([
+          expect.objectContaining({
+            userId: "host-1",
+            displayName: "Course Host",
+            role: "HOST",
+            realtimeTokenHash: hashClassroomSecret(body.joinGrant.token),
+          }),
+          expect.objectContaining({
+            agentId: expect.stringMatching(/^teacher:/),
+            displayName: "Gurukula AI Teacher",
+            role: "TEACHER_AGENT",
+            agentKind: "TEACHER",
+          }),
+        ]),
       },
     });
     expect(createArgs.data.inviteTokenHash).not.toBe(body.inviteToken);
-    expect(createArgs.data.participants.create.realtimeTokenHash).not.toBe(
-      body.joinGrant.token,
+    expect(createArgs.data.participants.create).toHaveLength(2);
+    const host = createArgs.data.participants.create.find(
+      (participant: { role: string }) => participant.role === "HOST",
     );
+    expect(host.realtimeTokenHash).not.toBe(body.joinGrant.token);
+    expect(db.createEvent.mock.calls.map(([args]) => args.data.kind)).toEqual([
+      "SESSION_CREATED",
+      "PARTICIPANT_JOINED",
+      "PARTICIPANT_JOINED",
+    ]);
+    expect(db.createEvent.mock.calls[2][0].data).toMatchObject({
+      actorParticipantId: expect.stringMatching(/^teacher:/),
+      payload: {
+        displayName: "Gurukula AI Teacher",
+        role: "TEACHER_AGENT",
+        agentKind: "TEACHER",
+      },
+    });
   });
 });
