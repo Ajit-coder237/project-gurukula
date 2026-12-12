@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { getOrCreateCurrentUser } from "@/lib/auth";
 import {
   animationRequestSchema,
@@ -27,7 +27,7 @@ const request = {
   spec: { title: "Slope", steps: ["Rise over run"], function: "linear" as const, points: [], xRange: [-4, 4] as [number, number] },
 };
 const params = (jobId: string) => ({ params: Promise.resolve({ jobId }) });
-let worker: ReturnType<typeof vi.spyOn>;
+let worker: MockInstance<typeof fetch>;
 
 beforeEach(() => {
   vi.clearAllMocks();

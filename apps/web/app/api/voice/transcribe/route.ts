@@ -4,12 +4,12 @@ import {
   isSupportedAudio,
   MAX_AUDIO_BYTES,
   TRANSCRIBE_LANGUAGES,
-  TRANSCRIBE_MODEL,
-  voiceClient,
+  transcribeAudio,
+  voiceProvider,
 } from "@/lib/voice";
 
 export async function POST(req: Request) {
-  // Each call spends the server's OpenAI credit, so block cross-site posts.
+  // Each call spends the server's AI credit, so block cross-site posts.
   if (!isSameOriginRequest(req)) {
     return Response.json({ error: "Cross-origin request rejected" }, { status: 403 });
   }
@@ -32,18 +32,12 @@ export async function POST(req: Request) {
   const language = form?.get("language");
   const languageHint = TRANSCRIBE_LANGUAGES.find((code) => code === language);
 
-  const client = voiceClient();
-  if (!client) {
+  if (!voiceProvider()) {
     return Response.json({ error: "Voice is not configured" }, { status: 503 });
   }
 
   try {
-    const result = await client.audio.transcriptions.create({
-      file: audio,
-      model: TRANSCRIBE_MODEL,
-      ...(languageHint ? { language: languageHint } : {}),
-    });
-    return Response.json({ text: result.text.trim() });
+    return Response.json({ text: await transcribeAudio(audio, languageHint) });
   } catch {
     return Response.json({ error: "Could not transcribe the recording" }, { status: 502 });
   }

@@ -49,6 +49,7 @@ vi.mock("@/lib/validation", () => ({
 
 vi.mock("@/lib/tutorEngine", () => ({ tutorRespond: vi.fn() }));
 vi.mock("@/lib/animation", () => import("../lib/animation"));
+vi.mock("@/lib/ai-provider", () => import("../lib/ai-provider"));
 vi.mock("@/lib/conversation-history", () => ({ toTutorHistory: vi.fn() }));
 vi.mock("@/lib/tutor-response", () => ({
   TutorConfigurationError: class extends Error {},

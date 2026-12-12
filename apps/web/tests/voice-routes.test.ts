@@ -105,4 +105,46 @@ describe("voice routes", () => {
     expect(response.status).toBe(502);
     expect(JSON.stringify(await response.json())).not.toContain("sk-test");
   });
+
+  describe("with only a Gemini key", () => {
+    beforeEach(() => {
+      vi.stubEnv("OPENAI_API_KEY", "");
+      vi.stubEnv("GEMINI_API_KEY", "gemini-test");
+    });
+
+    it("transcribes through Gemini with the key in a header, not the URL", async () => {
+      const gemini = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        Response.json({ candidates: [{ content: { parts: [{ text: " What is slope? " }] } }] }),
+      );
+
+      const response = await transcribe(transcribeRequest(audioForm()));
+      expect(await response.json()).toEqual({ text: "What is slope?" });
+      const [url, init] = gemini.mock.calls[0]!;
+      expect(String(url)).not.toContain("gemini-test");
+      expect((init as RequestInit).headers).toMatchObject({ "x-goog-api-key": "gemini-test" });
+      expect(openai.transcribe).not.toHaveBeenCalled();
+      gemini.mockRestore();
+    });
+
+    it("returns Gemini WAV speech and retries an empty answer once", async () => {
+      const wav = Buffer.from("RIFFfake").toString("base64");
+      const gemini = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(Response.json({}))
+        .mockResolvedValueOnce(
+          Response.json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/wav", data: wav } }] } }] }),
+        );
+
+      const response = await speak(speakRequest({ text: "Rise over run." }));
+      expect(response.headers.get("content-type")).toBe("audio/wav");
+      expect(await response.text()).toBe("RIFFfake");
+      expect(gemini).toHaveBeenCalledTimes(2);
+      gemini.mockRestore();
+    });
+
+    it("reports voice as not configured with no keys at all", async () => {
+      vi.stubEnv("GEMINI_API_KEY", "");
+      expect((await speak(speakRequest({ text: "Hi" }))).status).toBe(503);
+    });
+  });
 });

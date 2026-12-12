@@ -12,9 +12,10 @@ const db = vi.hoisted(() => ({
 
 vi.mock("openai", () => ({
   default: vi.fn().mockImplementation(() => ({
-    responses: { create: openAiCreate },
+    chat: { completions: { create: openAiCreate } },
   })),
 }));
+vi.mock("@/lib/ai-provider", () => import("../lib/ai-provider"));
 vi.mock("@tutoros/db/client", () => ({
   prisma: {
     course: { findFirst: db.findCourse },
@@ -77,8 +78,9 @@ describe("quiz generation route ownership", () => {
     vi.mocked(getOrCreateCurrentUser).mockResolvedValue({
       id: "owner-1",
     } as never);
+    vi.stubEnv("OPENAI_API_KEY", "sk-test");
     openAiCreate.mockResolvedValue({
-      output_text: JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({
         questions: [
           {
             prompt: "What does a derivative represent?",
@@ -92,7 +94,7 @@ describe("quiz generation route ownership", () => {
             explanation: "A derivative measures instantaneous change.",
           },
         ],
-      }),
+      }) } }],
     });
     db.findCourse.mockResolvedValue({ id: "course-owned" });
     db.findTopic.mockResolvedValue({ title: "Derivatives" });
