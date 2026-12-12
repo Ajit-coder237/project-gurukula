@@ -48,6 +48,7 @@ vi.mock("@/lib/validation", () => ({
 }));
 
 vi.mock("@/lib/tutorEngine", () => ({ tutorRespond: vi.fn() }));
+vi.mock("@/lib/animation", () => import("../lib/animation"));
 vi.mock("@/lib/conversation-history", () => ({ toTutorHistory: vi.fn() }));
 vi.mock("@/lib/tutor-response", () => ({
   TutorConfigurationError: class extends Error {},
@@ -93,8 +94,8 @@ function jsonRequest(url: string, body: unknown) {
 const animationRequest = (lessonId = "lesson-foreign") =>
   jsonRequest("http://localhost/api/animation", {
     lessonId,
-    conceptType: "diagram",
-    prompt: "Draw a simple concept diagram",
+    conceptType: "graphing_functions",
+    spec: { title: "Slope", steps: ["Rise over run"], function: "linear" },
   });
 
 const courseUploadRequest = () =>
@@ -336,11 +337,21 @@ describe("API route authentication and ownership matrix", () => {
   it("creates an animation job for the authenticated lesson owner", async () => {
     db.findLesson.mockResolvedValue({ id: "lesson-owned" });
     db.createAnimation.mockResolvedValue({ id: "job-1", status: "QUEUED" });
+    vi.stubEnv("ANIMATION_SERVICE_TOKEN", "test-token");
+    const worker = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 202 }));
 
     const response = await createAnimation(animationRequest("lesson-owned"));
 
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({ jobId: "job-1", status: "QUEUED" });
+    expect(worker).toHaveBeenCalledWith(
+      "http://localhost:8001/jobs",
+      expect.objectContaining({ method: "POST" }),
+    );
+    worker.mockRestore();
+    vi.unstubAllEnvs();
     expect(db.findLesson).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "lesson-owned", userId: "owner-1" },
@@ -349,7 +360,7 @@ describe("API route authentication and ownership matrix", () => {
     expect(db.createAnimation).toHaveBeenCalledWith({
       data: expect.objectContaining({
         lessonId: "lesson-owned",
-        conceptType: "diagram",
+        conceptType: "graphing_functions",
         status: "QUEUED",
       }),
     });

@@ -6,6 +6,8 @@ const tutorOutputSchema = z
     checkForUnderstanding: z.string().trim().min(1),
     practiceTask: z.string().trim().min(1),
     whiteboardActions: z.array(z.unknown()).max(8),
+    // Validated separately so a bad animation never discards the answer.
+    animation: z.unknown().optional(),
   })
   .strict();
 

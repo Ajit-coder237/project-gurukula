@@ -2,7 +2,8 @@
 
 import { Tldraw, type Editor } from "@tldraw/tldraw";
 import type { SourceCitation } from "@tutoros/types";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { AnimationJobView } from "@/lib/animation";
 import {
   applyWhiteboardEvents,
   type WhiteboardEventInput,
@@ -18,6 +19,9 @@ export interface LessonConversationMessage {
 }
 
 interface TutorApiResponse {
+  answer?: string;
+  checkForUnderstanding?: string;
+  animationJob?: AnimationJobView;
   messages?: LessonConversationMessage[];
   whiteboardEvents?: WhiteboardEventInput[];
   error?: string;
@@ -47,6 +51,119 @@ export function LessonClient({
   const [boardReady, setBoardReady] = useState(false);
   const [boardStatus, setBoardStatus] = useState("Connecting to lesson board…");
   const [error, setError] = useState("");
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [animation, setAnimation] = useState<AnimationJobView | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const timersRef = useRef<number[]>([]);
+  const flushRef = useRef<(() => void) | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+
+  /** Stops the current spoken explanation and draws whatever it had not reached yet. */
+  const stopSpeaking = useCallback(() => {
+    timersRef.current.forEach((timer) => window.clearTimeout(timer));
+    timersRef.current = [];
+    audioRef.current?.pause();
+    audioRef.current = null;
+    flushRef.current?.();
+  }, []);
+
+  useEffect(() => () => {
+    stopSpeaking();
+    // Leaving the page discards an unsent recording instead of transcribing it.
+    const recorder = recorderRef.current;
+    if (recorder) {
+      recorder.onstop = null;
+      recorder.stream.getTracks().forEach((track) => track.stop());
+      recorder.stop();
+    }
+  }, [stopSpeaking]);
+
+  /**
+   * Presents a tutor turn like a lecturer: the answer is spoken while the
+   * board actions appear one at a time, spread evenly across the narration.
+   * Without voice (or if speech fails) the board is drawn immediately.
+   */
+  const presentTurn = useCallback(
+    async (
+      activeEditor: Editor,
+      events: WhiteboardEventInput[],
+      speech: string,
+    ) => {
+      stopSpeaking();
+      let drawn = 0;
+      let warnings = 0;
+      const drawUpTo = (count: number) => {
+        if (count <= drawn) return;
+        const replay = applyWhiteboardEvents(
+          activeEditor,
+          events.slice(drawn, count),
+        );
+        warnings += replay.warnings.length;
+        drawn = count;
+        setBoardStatus(
+          events.length === 0
+            ? "Tutor response received · no drawing required"
+            : `Drew ${drawn - warnings} of ${events.length} board action(s)` +
+                (warnings > 0 ? ` · ${warnings} skipped` : ""),
+        );
+      };
+
+      if (!voiceOn || !speech) {
+        drawUpTo(events.length);
+        return;
+      }
+
+      let audioUrl: string;
+      try {
+        const response = await fetch("/api/voice/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: speech.slice(0, 4_000) }),
+        });
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(payload.error ?? "Voice is unavailable");
+        }
+        audioUrl = URL.createObjectURL(await response.blob());
+      } catch (cause) {
+        setError(
+          `${cause instanceof Error ? cause.message : "Voice is unavailable"} · showing the board without narration`,
+        );
+        drawUpTo(events.length);
+        return;
+      }
+
+      const audio = new Audio(audioUrl);
+      audioRef.current = audio;
+      const finish = () => {
+        flushRef.current = null;
+        drawUpTo(events.length);
+        setSpeaking(false);
+        URL.revokeObjectURL(audioUrl);
+      };
+      flushRef.current = finish;
+      audio.onloadedmetadata = () => {
+        const durationMs = Number.isFinite(audio.duration)
+          ? audio.duration * 1_000
+          : 0;
+        const gap = durationMs / (events.length + 1);
+        timersRef.current = events.map((_, index) =>
+          window.setTimeout(() => drawUpTo(index + 1), gap * (index + 1)),
+        );
+      };
+      audio.onended = finish;
+      audio.onerror = finish;
+      setSpeaking(true);
+      // Autoplay can be refused (e.g. no prior click); fall back to drawing.
+      await audio.play().catch(finish);
+    },
+    [stopSpeaking, voiceOn],
+  );
 
   useEffect(() => {
     if (!editor) return;
@@ -93,12 +210,13 @@ export function LessonClient({
     return () => controller.abort();
   }, [editor, lessonId]);
 
-  const askTutor = useCallback(async () => {
-    const question = message.trim();
+  const askTutor = useCallback(async (spokenQuestion?: string) => {
+    const question = (spokenQuestion ?? message).trim();
     if (!question || busy || !editor || !boardReady) return;
 
     setBusy(true);
     setError("");
+    stopSpeaking();
     try {
       const response = await fetch("/api/lesson/respond", {
         method: "POST",
@@ -119,23 +237,90 @@ export function LessonClient({
       }
       setMessage("");
 
-      const events = payload.whiteboardEvents ?? [];
-      if (events.length > 0) {
-        const replay = applyWhiteboardEvents(editor, events);
-        setBoardStatus(
-          replay.warnings.length > 0
-            ? `Added ${replay.applied} board action(s); ${replay.warnings.length} skipped`
-            : `Added ${replay.applied} board action(s)`,
-        );
-      } else {
-        setBoardStatus("Tutor response received · no drawing required");
-      }
+      if (payload.animationJob) setAnimation(payload.animationJob);
+      setBusy(false);
+      const speech = [payload.answer, payload.checkForUnderstanding]
+        .filter(Boolean)
+        .join("\n\n");
+      await presentTurn(editor, payload.whiteboardEvents ?? [], speech);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Something went wrong");
     } finally {
       setBusy(false);
     }
-  }, [boardReady, busy, editor, lessonId, message]);
+  }, [boardReady, busy, editor, lessonId, message, presentTurn, stopSpeaking]);
+
+  const toggleRecording = useCallback(async () => {
+    if (recorderRef.current) {
+      recorderRef.current.stop();
+      return;
+    }
+    setError("");
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setError("Microphone permission was not granted.");
+      return;
+    }
+    stopSpeaking();
+    const recorder = new MediaRecorder(stream);
+    const chunks: Blob[] = [];
+    const maxTimer = window.setTimeout(() => recorder.stop(), 60_000);
+    recorder.ondataavailable = (event) => chunks.push(event.data);
+    recorder.onstop = async () => {
+      window.clearTimeout(maxTimer);
+      stream.getTracks().forEach((track) => track.stop());
+      recorderRef.current = null;
+      setRecording(false);
+
+      const type = recorder.mimeType || "audio/webm";
+      const extension = type.includes("mp4") ? "mp4" : type.includes("ogg") ? "ogg" : "webm";
+      const form = new FormData();
+      form.append("audio", new Blob(chunks, { type }), `question.${extension}`);
+      setTranscribing(true);
+      try {
+        const response = await fetch("/api/voice/transcribe", {
+          method: "POST",
+          body: form,
+        });
+        const payload = (await response.json()) as { text?: string; error?: string };
+        if (!response.ok) throw new Error(payload.error ?? "Could not hear that");
+        if (!payload.text || payload.text.length < 2) {
+          throw new Error("I didn't catch a question. Please try again.");
+        }
+        setMessage(payload.text);
+        await askTutor(payload.text);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not hear that");
+      } finally {
+        setTranscribing(false);
+      }
+    };
+    recorderRef.current = recorder;
+    recorder.start();
+    setRecording(true);
+  }, [askTutor, stopSpeaking]);
+
+  // Poll an in-flight render until the worker finishes (about 5 minutes max).
+  const animationJobId = animation?.jobId;
+  const animationPending =
+    animation?.status === "QUEUED" || animation?.status === "RENDERING";
+  useEffect(() => {
+    if (!animationJobId || !animationPending) return;
+    let polls = 0;
+    const timer = window.setInterval(async () => {
+      polls += 1;
+      try {
+        const response = await fetch(`/api/animation/${animationJobId}`);
+        if (response.ok) setAnimation((await response.json()) as AnimationJobView);
+      } catch {
+        // Keep polling; a transient network error should not end the render.
+      }
+      if (polls >= 100) window.clearInterval(timer);
+    }, 3_000);
+    return () => window.clearInterval(timer);
+  }, [animationJobId, animationPending]);
 
   return (
     <>
@@ -249,6 +434,15 @@ export function LessonClient({
             Ctrl/⌘ + Enter to send · {message.length}/4000
           </span>
           <button
+            type="button"
+            onClick={() => void toggleRecording()}
+            disabled={busy || transcribing || !editor || !boardReady}
+            aria-pressed={recording}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${recording ? "border-red-500 bg-red-950/50 text-red-200" : "border-slate-700 text-slate-200 hover:bg-slate-800"}`}
+          >
+            {recording ? "■ Stop & send" : transcribing ? "Listening…" : "🎙 Speak"}
+          </button>
+          <button
             onClick={() => void askTutor()}
             disabled={
               busy || !editor || !boardReady || message.trim().length < 2
@@ -257,6 +451,29 @@ export function LessonClient({
           >
             {busy ? "Teaching…" : "Ask tutor"}
           </button>
+        </div>
+
+        <div className="mt-3 flex items-center justify-between gap-3 text-xs text-slate-400">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={voiceOn}
+              onChange={(event) => {
+                setVoiceOn(event.target.checked);
+                if (!event.target.checked) stopSpeaking();
+              }}
+            />
+            Teacher speaks answers aloud
+          </label>
+          {speaking ? (
+            <button
+              type="button"
+              onClick={stopSpeaking}
+              className="rounded-md border border-slate-700 px-2 py-1 text-slate-200 hover:bg-slate-800"
+            >
+              Stop speaking
+            </button>
+          ) : null}
         </div>
 
         {error ? (
@@ -292,6 +509,27 @@ export function LessonClient({
             onMount={(mountedEditor) => setEditor(mountedEditor)}
           />
         </div>
+        {animation ? (
+          <div className="border-t border-slate-800 p-4">
+            <h3 className="text-sm font-semibold text-slate-100">Animation</h3>
+            {animation.status === "COMPLETED" && animation.videoUrl ? (
+              <video
+                key={animation.videoUrl}
+                className="mt-2 w-full rounded-lg"
+                src={animation.videoUrl}
+                controls
+                autoPlay={!speaking}
+                muted
+              />
+            ) : (
+              <p className="mt-1 text-xs text-slate-400" role="status">
+                {animation.status === "FAILED"
+                  ? `Could not render the animation${animation.error ? `: ${animation.error}` : ""}.`
+                  : "Rendering a short animation for this explanation…"}
+              </p>
+            )}
+          </div>
+        ) : null}
       </section>
       </div>
       <div className="mt-4">
