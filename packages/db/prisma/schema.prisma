@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
@@ -19,6 +20,13 @@ enum MaterialType {
 
 enum IngestionStatus {
   PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum IngestionJobStatus {
+  QUEUED
   PROCESSING
   COMPLETED
   FAILED
@@ -52,6 +60,47 @@ enum AnimationStatus {
   FAILED
 }
 
+enum ClassroomSessionStatus {
+  SCHEDULED
+  LIVE
+  PAUSED
+  ENDED
+  CANCELLED
+}
+
+enum ClassroomParticipantRole {
+  HOST
+  TEACHER_AGENT
+  STUDENT
+  ASSISTANT_AGENT
+}
+
+enum ClassroomAgentKind {
+  TEACHER
+  TEACHING_ASSISTANT
+  VISUAL_DEMONSTRATOR
+  ASSESSMENT
+  MENTOR
+  MODERATOR
+}
+
+enum ClassroomEventKind {
+  SESSION_CREATED
+  PARTICIPANT_JOINED
+  PARTICIPANT_LEFT
+  SESSION_STARTED
+  SESSION_PAUSED
+  SESSION_RESUMED
+  SESSION_ENDED
+  SESSION_CANCELLED
+  LEARNER_MESSAGE
+  TEACHER_TURN
+  WHITEBOARD_COMMAND
+  CHECK_FOR_UNDERSTANDING
+  ASSESSMENT_SUBMITTED
+  MODERATION_NOTICE
+}
+
 model User {
   id                    String               @id @default(cuid())
   clerkId               String               @unique
@@ -66,6 +115,8 @@ model User {
   masteryRecords        MasteryRecord[]
   misconceptions        MisconceptionLog[]
   studyRecommendations  StudyRecommendation[]
+  hostedClassrooms       ClassroomSession[]      @relation("ClassroomSessionHost")
+  classroomMemberships   ClassroomParticipant[]
 }
 
 model Course {
@@ -87,6 +138,7 @@ model Course {
   quizzes              Quiz[]
   flashcards           Flashcard[]
   recommendations      StudyRecommendation[]
+  classroomSessions     ClassroomSession[]
 }
 
 model CourseMaterial {
@@ -96,10 +148,35 @@ model CourseMaterial {
   materialType        MaterialType
   storageKey          String
   mimeType            String
+  fileSize            Int?
+  sha256              String?
+  ingestionError      String?
   ingestionStatus     IngestionStatus        @default(PENDING)
   createdAt           DateTime               @default(now())
   course              Course                 @relation(fields: [courseId], references: [id])
   chunks              Chunk[]
+  ingestionJob        IngestionJob?
+
+  @@index([courseId, sha256])
+}
+
+model IngestionJob {
+  id           String             @id @default(cuid())
+  materialId   String             @unique
+  status       IngestionJobStatus @default(QUEUED)
+  attempts     Int                @default(0)
+  maxAttempts  Int                @default(4)
+  runAt        DateTime           @default(now())
+  lockedAt     DateTime?
+  lockedBy     String?
+  lastError    String?
+  completedAt  DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  material     CourseMaterial     @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt, createdAt])
+  @@index([status, lockedAt])
 }
 
 model CourseModule {
@@ -149,10 +226,14 @@ model Chunk {
   ordinal             Int
   tokenCount          Int
   metadata            Json
+  isActive            Boolean                @default(true)
   material            CourseMaterial         @relation(fields: [materialId], references: [id])
   topic               Topic?                 @relation(fields: [topicId], references: [id])
   embeddingReference  EmbeddingReference?
   lessonMessages      LessonMessage[]
+
+  @@index([materialId, ordinal])
+  @@index([materialId, isActive])
 }
 
 model EmbeddingReference {
@@ -181,6 +262,7 @@ model Lesson {
   whiteboardEvents    WhiteboardEvent[]
   animationJobs       AnimationJob[]
   quizAttempts        QuizAttempt[]
+  classroomSessions   ClassroomSession[]
 }
 
 model LessonMessage {
@@ -248,6 +330,7 @@ model QuizAttempt {
   userId              String
   lessonId            String?
   score               Float
+  selfReportedConfidence Int?
   responses           Json
   misconceptions      Json
   createdAt           DateTime               @default(now())
@@ -302,4 +385,66 @@ model StudyRecommendation {
   user                User                   @relation(fields: [userId], references: [id])
   course              Course                 @relation(fields: [courseId], references: [id])
   topic               Topic                  @relation(fields: [topicId], references: [id])
+}
+
+model ClassroomSession {
+  id              String                 @id @default(cuid())
+  courseId        String
+  hostUserId      String
+  lessonId        String?
+  title           String
+  status          ClassroomSessionStatus @default(SCHEDULED)
+  inviteTokenHash String?                @unique
+  inviteExpiresAt DateTime?
+  startedAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  nextEventSequence Int                  @default(0)
+  course          Course                 @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  host            User                   @relation("ClassroomSessionHost", fields: [hostUserId], references: [id], onDelete: Restrict)
+  lesson          Lesson?                @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  participants    ClassroomParticipant[]
+  events          ClassroomEvent[]
+
+  @@index([hostUserId, status, createdAt])
+  @@index([courseId, status, createdAt])
+}
+
+model ClassroomParticipant {
+  id                     String                   @id @default(cuid())
+  sessionId              String
+  userId                 String?
+  agentId                String?
+  displayName            String
+  role                   ClassroomParticipantRole
+  agentKind              ClassroomAgentKind?
+  realtimeTokenHash      String?                  @unique
+  realtimeTokenExpiresAt DateTime?
+  joinedAt               DateTime                 @default(now())
+  leftAt                 DateTime?
+  session                ClassroomSession         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user                   User?                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, userId])
+  @@unique([sessionId, agentId])
+  @@index([sessionId, role, joinedAt])
+  @@index([userId, joinedAt])
+}
+
+
+model ClassroomEvent {
+  id                 String             @id @default(cuid())
+  sessionId          String
+  sequence           Int
+  commandId          String
+  kind               ClassroomEventKind
+  actorParticipantId String
+  payload            Json
+  occurredAt         DateTime           @default(now())
+  session            ClassroomSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, sequence])
+  @@unique([sessionId, commandId])
+  @@index([sessionId, occurredAt])
 }

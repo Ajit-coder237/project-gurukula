@@ -24,8 +24,13 @@ services:
 
   animation:
     build: ./apps/animation-service
+    environment:
+      ANIMATION_SERVICE_TOKEN: ${ANIMATION_SERVICE_TOKEN}
+    volumes:
+      - animation-media:/data
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
 
 volumes:
   pgdata:
+  animation-media:
