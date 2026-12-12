@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkText } from "../src/ingestion";
+import { chunkText } from "../src/chunking";
 
 describe("chunkText", () => {
   it("chunks content with overlap", () => {

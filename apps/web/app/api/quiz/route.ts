@@ -1,25 +1,15 @@
-import OpenAI from "openai";
+import { withChatFallback } from "@/lib/ai-provider";
 import { z } from "zod";
 import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
+import { toStudentQuiz } from "@/lib/quiz-response";
+import { generatedQuizSchema } from "@/lib/quiz-schema";
 
 const requestSchema = z.object({
   courseId: z.string().min(1),
   topicId: z.string().min(1).optional(),
-  title: z.string().trim().min(1).max(160)
+  title: z.string().trim().min(1).max(160),
 });
-
-const generatedQuizSchema = z.object({
-  questions: z.array(z.object({
-    prompt: z.string().min(1),
-    questionType: z.enum(["MCQ", "SHORT_ANSWER"]),
-    options: z.array(z.string()).optional(),
-    answerKey: z.record(z.unknown()),
-    explanation: z.string().min(1)
-  })).min(1).max(10)
-});
-
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 export async function POST(req: Request) {
   const user = await getOrCreateCurrentUser();
@@ -31,7 +21,7 @@ export async function POST(req: Request) {
     const payload = requestSchema.parse(await req.json());
     const course = await prisma.course.findFirst({
       where: { id: payload.courseId, userId: user.id },
-      select: { id: true }
+      select: { id: true },
     });
     if (!course) {
       return Response.json({ error: "Course not found" }, { status: 404 });
@@ -41,7 +31,7 @@ export async function POST(req: Request) {
     if (payload.topicId) {
       const topic = await prisma.topic.findFirst({
         where: { id: payload.topicId, courseId: course.id },
-        select: { title: true }
+        select: { title: true },
       });
       if (!topic) {
         return Response.json({ error: "Topic not found" }, { status: 404 });
@@ -49,21 +39,35 @@ export async function POST(req: Request) {
       topicTitle = topic.title;
     }
 
-    const completion = await client.responses.create({
-      model: "gpt-4.1-mini",
-      input: [
-        {
-          role: "system",
-          content: "Create a rigorous educational quiz. Return only valid JSON matching this shape: { questions: [{ prompt, questionType, options?, answerKey, explanation }] }. Use questionType MCQ or SHORT_ANSWER. For MCQ provide 3-5 options and make answerKey identify the correct option. Include a concise explanation. Do not include markdown fences."
-        },
-        {
-          role: "user",
-          content: `Create 3 questions for the topic: ${topicTitle}. Include a mix of MCQ and short answer questions. Title: ${payload.title}`
-        }
-      ]
-    });
+    const completion = await withChatFallback(({ client, model }) =>
+      client.chat.completions.create({
+        model,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `Create a rigorous educational quiz. Return only a JSON object of the form {"questions": [...]}. Each question must have prompt, questionType, answerKey, and explanation. For MCQ, provide 3-5 distinct string options and set answerKey to { correctOption: "the exact text of one option" }. For SHORT_ANSWER, omit options and set answerKey to { acceptedAnswers: ["one or more concise accepted answers"] }. Do not add any other answerKey fields. Include a concise explanation. Do not include markdown fences.`,
+          },
+          {
+            role: "user",
+            content: `Create 3 questions for the topic: ${topicTitle}. Include a mix of MCQ and short answer questions. Title: ${payload.title}`,
+          },
+        ],
+      }),
+    );
 
-    const generated = generatedQuizSchema.parse(JSON.parse(completion.output_text));
+    const generated = parseGeneratedQuiz(
+      completion.choices[0]?.message?.content,
+    );
+    if (!generated) {
+      return Response.json(
+        {
+          error:
+            "The quiz generator returned an unusable quiz. Please try again.",
+        },
+        { status: 502 },
+      );
+    }
     const quiz = await prisma.quiz.create({
       data: {
         courseId: course.id,
@@ -76,9 +80,9 @@ export async function POST(req: Request) {
             options: question.options ?? undefined,
             answerKey: question.answerKey as object,
             explanation: question.explanation,
-            orderIndex: index
-          }))
-        }
+            orderIndex: index,
+          })),
+        },
       },
       include: {
         questions: {
@@ -88,17 +92,38 @@ export async function POST(req: Request) {
             prompt: true,
             questionType: true,
             options: true,
-            orderIndex: true
-          }
-        }
-      }
+            orderIndex: true,
+          },
+        },
+      },
     });
 
-    return Response.json(quiz, { status: 201 });
+    return Response.json(toStudentQuiz(quiz), { status: 201 });
   } catch (error) {
-    return Response.json(
-      { error: error instanceof Error ? error.message : "Unable to generate quiz" },
-      { status: 400 }
+    if (error instanceof z.ZodError || error instanceof SyntaxError) {
+      return Response.json({ error: "Invalid quiz request" }, { status: 400 });
+    }
+    // Provider and database errors can carry keys or internals; keep them in the server log.
+    console.error(
+      "[quiz] Generation failed.",
+      error instanceof Error ? error.message : error,
     );
+    return Response.json(
+      { error: "Unable to generate a quiz right now. Please try again." },
+      { status: 502 },
+    );
+  }
+}
+
+/** Validates model output; some models (e.g. Gemini) return the question list without the wrapper object. */
+function parseGeneratedQuiz(content: string | null | undefined) {
+  try {
+    const raw: unknown = JSON.parse(content ?? "");
+    const parsed = generatedQuizSchema.safeParse(
+      Array.isArray(raw) ? { questions: raw } : raw,
+    );
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
   }
 }

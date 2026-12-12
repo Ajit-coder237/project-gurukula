@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Unit tests and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: tutoros
+          POSTGRES_PASSWORD: tutoros
+          POSTGRES_DB: tutoros_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tutoros -d tutoros_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # Build-time placeholders only. These steps must not make live provider
+      # calls or connect to a database.
+      DATABASE_URL: postgresql://tutoros:tutoros@127.0.0.1:5432/tutoros_ci?schema=public
+      OPENAI_API_KEY: sk-ci-placeholder
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_xxx
+      CLERK_SECRET_KEY: sk_test_xxx
+      S3_BUCKET: ""
+      S3_REGION: us-east-1
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.2
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma Client
+        run: pnpm db:generate
+
+      - name: Verify clean PostgreSQL migration deployment
+        run: pnpm --filter @tutoros/db exec prisma migrate deploy
+
+      - name: Confirm Prisma schema synchronization
+        run: pnpm --filter @tutoros/db exec prisma db push --skip-generate
+
+      - name: Run workspace tests
+        run: pnpm test
+
+      - name: Verify PostgreSQL ingestion queue
+        env:
+          ALLOW_DISPOSABLE_POSTGRES_SCHEMA: "1"
+        run: pnpm --filter @tutoros/db test:postgres
+
+      - name: Verify PostgreSQL assessment and mastery
+        env:
+          ALLOW_DISPOSABLE_POSTGRES_SCHEMA: "1"
+        run: pnpm --filter @tutoros/db test:postgres:assessment
+
+      - name: Verify PostgreSQL classroom event ordering and replay
+        env:
+          ALLOW_DISPOSABLE_POSTGRES_SCHEMA: "1"
+        run: pnpm --filter @tutoros/db test:postgres:classroom
+
+      - name: Build production applications and packages
+        run: pnpm build

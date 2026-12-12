@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Replace with a reviewed course benchmark",
+  "courseId": "REPLACE_WITH_COURSE_ID",
+  "kValues": [1, 3, 5, 10],
+  "queries": [
+    {
+      "id": "en-definition-001",
+      "query": "Write a manually authored question in the language students use.",
+      "relevantChunks": [
+        {
+          "chunkId": "REPLACE_WITH_ACTIVE_CHUNK_ID",
+          "materialId": "REPLACE_WITH_MATERIAL_ID",
+          "pageNumber": 1,
+          "sectionLabel": "Replace with the exact stored section label"
+        }
+      ]
+    },
+    {
+      "id": "ne-concept-001",
+      "query": "यहाँ पाठ्यक्रमसँग सम्बन्धित नेपाली भाषाको प्रश्न लेख्नुहोस्।",
+      "relevantChunks": [
+        {
+          "chunkId": "REPLACE_WITH_ACTIVE_CHUNK_ID",
+          "materialId": "REPLACE_WITH_MATERIAL_ID",
+          "slideNumber": 3
+        }
+      ]
+    }
+  ]
+}
