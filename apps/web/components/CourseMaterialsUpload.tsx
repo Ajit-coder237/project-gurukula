@@ -113,7 +113,8 @@ export function CourseMaterialsUpload({ courseId }: { courseId: string }) {
         "/api/courses/" + encodeURIComponent(courseId) + "/materials",
         { method: "POST", body: form },
       );
-      const payload = (await response.json()) as UploadResponse;
+      // A crash or proxy limit returns an HTML page, not JSON; don't show a parser error.
+      const payload = (await response.json().catch(() => ({}))) as UploadResponse;
 
       if (!response.ok) {
         throw new Error(payload.error ?? "The document could not be uploaded.");

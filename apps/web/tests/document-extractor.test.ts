@@ -86,6 +86,15 @@ describe("course document extraction", () => {
     expect(result.sections[0].text).toContain("probability distribution");
   });
 
+  it("extracts a PDF given as a Node Buffer, as storage returns it", async () => {
+    const result = await extractDocument(
+      Buffer.from(makeMinimalPdf("Sampling distributions")),
+      "pdf",
+    );
+
+    expect(result.sections[0].text).toContain("Sampling distributions");
+  });
+
   it("reports scanned/image-only PDFs as requiring OCR instead of inventing text", async () => {
     await expect(
       extractDocument(makeMinimalPdf(""), "pdf"),
