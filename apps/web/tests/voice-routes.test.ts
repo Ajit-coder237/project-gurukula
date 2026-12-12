@@ -139,6 +139,9 @@ describe("voice routes", () => {
       expect(response.headers.get("content-type")).toBe("audio/wav");
       expect(await response.text()).toBe("RIFFfake");
       expect(gemini).toHaveBeenCalledTimes(2);
+      // Only the answer is sent; any instruction text would be read aloud.
+      const body = JSON.parse((gemini.mock.calls[1]![1] as RequestInit).body as string);
+      expect(body.contents).toEqual([{ parts: [{ text: "Rise over run." }] }]);
       gemini.mockRestore();
     });
 

@@ -10,6 +10,7 @@ const OPENAI_SPEECH_VOICE = "sage";
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 const GEMINI_TRANSCRIBE_MODEL = "gemini-flash-lite-latest";
 const GEMINI_SPEECH_MODEL = "gemini-3.8-flash-tts";
+// Charon: Gemini's calm, informative voice; it carries the lecturer tone.
 const GEMINI_SPEECH_VOICE = "Charon";
 const LANGUAGE_NAMES = { en: "English", ne: "Nepali" } as const;
 
@@ -100,8 +101,9 @@ export async function synthesizeSpeech(text: string): Promise<{ body: BodyInit; 
   }
 
   const part = await gemini(GEMINI_SPEECH_MODEL, {
-    // Gemini TTS takes style as a "Say ...:" prefix that is not spoken.
-    contents: [{ parts: [{ text: `Say as a warm, unhurried university professor at a whiteboard, with natural pauses between steps: ${text}` }] }],
+    // Text only: gemini-3.8-flash-tts reads any style prefix aloud and rejects
+    // systemInstruction (checked live), so the tone comes from the chosen voice.
+    contents: [{ parts: [{ text }] }],
     generationConfig: {
       responseModalities: ["AUDIO"],
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: GEMINI_SPEECH_VOICE } } },
