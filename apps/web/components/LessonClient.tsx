@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AnimationJobView } from "@/lib/animation";
 import {
   applyWhiteboardEvents,
+  focusCurrentSection,
   type WhiteboardEventInput,
 } from "@/lib/whiteboard/commands";
 import { QuizPanel } from "@/components/QuizPanel";
@@ -103,6 +104,7 @@ export function LessonClient({
         );
         warnings += replay.warnings.length;
         drawn = count;
+        focusCurrentSection(activeEditor);
         setBoardStatus(
           events.length === 0
             ? "Tutor response received · no drawing required"
@@ -188,6 +190,7 @@ export function LessonClient({
           activeEditor,
           payload.events ?? [],
         );
+        focusCurrentSection(activeEditor, false);
         setBoardReady(true);
         setBoardStatus(
           replay.warnings.length > 0
@@ -505,8 +508,13 @@ export function LessonClient({
         </header>
         <div className="min-h-[480px] flex-1">
           <Tldraw
-            persistenceKey={`gurukula-lesson-${lessonId}`}
-            onMount={(mountedEditor) => setEditor(mountedEditor)}
+            // v2: boards cached before per-answer sections are rebuilt from the saved events.
+            persistenceKey={`gurukula-lesson-v2-${lessonId}`}
+            onMount={(mountedEditor) => {
+              // Dark board with light ink reads like a chalkboard and matches the app.
+              mountedEditor.user.updateUserPreferences({ colorScheme: "dark" });
+              setEditor(mountedEditor);
+            }}
           />
         </div>
         {animation ? (
