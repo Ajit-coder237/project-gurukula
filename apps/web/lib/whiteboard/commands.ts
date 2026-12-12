@@ -258,6 +258,15 @@ function tutorMeta(commandId: string, shapeIndex: number) {
   return { gurukula: { source: "tutor", commandId, shapeIndex } };
 }
 
+/** Model coordinates start near this y; each answer is shifted onto fresh board space. */
+const TEACHING_TOP = 60;
+const SECTION_GAP = 140;
+const COLLISION_GAP = 24;
+/** Text longer than this wraps at WRAP_WIDTH instead of running off as one line. */
+const WRAP_AFTER_CHARS = 48;
+const WRAP_WIDTH = 560;
+const sectionOffsets = new WeakMap<Editor, number>();
+
 function textShape(
   text: string,
   x: number,
@@ -268,9 +277,11 @@ function textShape(
     color?: z.infer<typeof color>;
     size?: "s" | "m" | "l" | "xl";
     width?: number;
-    font?: "sans" | "mono";
+    font?: "draw" | "mono";
   } = {},
 ): ShapeSpec {
+  const width =
+    options.width ?? (text.length > WRAP_AFTER_CHARS ? WRAP_WIDTH : undefined);
   return {
     type: "text",
     x,
@@ -279,10 +290,11 @@ function textShape(
       text,
       color: options.color ?? "black",
       size: options.size ?? "m",
-      font: options.font ?? "sans",
+      // "draw" is tldraw's handwritten font: the board reads like marker, not a slide.
+      font: options.font ?? "draw",
       textAlign: "start",
-      autoSize: options.width === undefined,
-      w: options.width ?? 8,
+      autoSize: width === undefined,
+      w: width ?? 8,
       scale: 1,
     },
     meta: tutorMeta(commandId, shapeIndex),
@@ -313,13 +325,13 @@ function geoShape(
       h,
       color: options.color ?? "blue",
       fill: options.fill ?? "none",
-      dash: "solid",
+      dash: "draw",
       size: "m",
       labelColor: "black",
       text: options.label ?? "",
       align: "middle",
       verticalAlign: "middle",
-      font: "sans",
+      font: "draw",
       growY: 0,
       url: "",
       scale: 1,
@@ -348,11 +360,11 @@ function arrowShape(
       bend: 0,
       color: arrowColor,
       fill: "none",
-      dash: "solid",
+      dash: "draw",
       size: "m",
       arrowheadStart: "none",
       arrowheadEnd: "arrow",
-      font: "sans",
+      font: "draw",
       text: label ?? "",
       labelPosition: 0.5,
       labelColor: "black",
@@ -360,6 +372,23 @@ function arrowShape(
     },
     meta: tutorMeta(commandId, shapeIndex),
   };
+}
+
+/** Where the line from box's centre towards the other box's centre leaves the box, so arrows start and stop at edges. */
+function edgePoint(
+  box: { x: number; y: number; w: number; h: number },
+  toward: { x: number; y: number; w: number; h: number },
+) {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const dx = toward.x + toward.w / 2 - cx;
+  const dy = toward.y + toward.h / 2 - cy;
+  if (dx === 0 && dy === 0) return { x: cx, y: cy };
+  const t = Math.min(
+    dx === 0 ? Infinity : box.w / 2 / Math.abs(dx),
+    dy === 0 ? Infinity : box.h / 2 / Math.abs(dy),
+  );
+  return { x: cx + dx * t, y: cy + dy * t };
 }
 
 function buildShapes(
@@ -502,10 +531,12 @@ function buildShapes(
       p.edges.forEach((edge) => {
         const from = nodes.get(edge.from)!;
         const to = nodes.get(edge.to)!;
+        const fromBox = { x: from.x, y: from.y, w: from.w ?? 180, h: from.h ?? 72 };
+        const toBox = { x: to.x, y: to.y, w: to.w ?? 180, h: to.h ?? 72 };
         shapes.push(
           arrowShape(
-            { x: from.x + (from.w ?? 180) / 2, y: from.y + (from.h ?? 72) / 2 },
-            { x: to.x + (to.w ?? 180) / 2, y: to.y + (to.h ?? 72) / 2 },
+            edgePoint(fromBox, toBox),
+            edgePoint(toBox, fromBox),
             commandId,
             shapes.length,
             edge.label,
@@ -575,6 +606,117 @@ function clearTutorShapes(
   if (ids.length > 0) editor.deleteShapes(ids);
 }
 
+type PageShape = ReturnType<Editor["getCurrentPageShapes"]>[number];
+interface Bounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function tutorInfo(shape: PageShape) {
+  const tag = shape.meta?.gurukula as Record<string, unknown> | undefined;
+  return {
+    sectionY: typeof tag?.sectionY === "number" ? tag.sectionY : 0,
+    commandType: typeof tag?.commandType === "string" ? tag.commandType : "",
+  };
+}
+
+function tutorShapes(editor: Editor) {
+  return editor.getCurrentPageShapes().filter((shape) => getTutorTag(shape) !== null);
+}
+
+function unionBounds(editor: Editor, shapes: PageShape[]): Bounds | null {
+  const all = shapes
+    .map((shape) => editor.getShapePageBounds(shape.id))
+    .filter((bounds): bounds is NonNullable<typeof bounds> => Boolean(bounds));
+  if (all.length === 0) return null;
+  return {
+    minX: Math.min(...all.map((b) => b.minX)),
+    minY: Math.min(...all.map((b) => b.minY)),
+    maxX: Math.max(...all.map((b) => b.maxX)),
+    maxY: Math.max(...all.map((b) => b.maxY)),
+  };
+}
+
+const contains = (a: Bounds, b: Bounds) =>
+  a.minX <= b.minX && a.minY <= b.minY && a.maxX >= b.maxX && a.maxY >= b.maxY;
+
+/** Overlap that looks like a collision; text inside a box (containment) is intended. */
+function collides(a: Bounds, b: Bounds) {
+  const intersects =
+    a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+  return intersects && !contains(a, b) && !contains(b, a);
+}
+
+/**
+ * Each tutor answer (orderIndex 0 starts one) is drawn on fresh board space
+ * below everything already on the board, like a teacher moving to a clean
+ * panel. The offset is stored on the shapes, so replays reuse it.
+ */
+function sectionFor(editor: Editor, event: WhiteboardEventInput): number {
+  const known = sectionOffsets.get(editor);
+  if (event.orderIndex !== 0 && known !== undefined) return known;
+
+  const board = tutorShapes(editor);
+  const alreadyDrawn = board.find((shape) => getTutorTag(shape)?.commandId === event.id);
+  let offset = 0;
+  if (alreadyDrawn) {
+    offset = tutorInfo(alreadyDrawn).sectionY;
+  } else {
+    const bottom = unionBounds(editor, board)?.maxY;
+    if (bottom !== undefined) offset = Math.max(0, bottom + SECTION_GAP - TEACHING_TOP);
+  }
+  sectionOffsets.set(editor, offset);
+  return offset;
+}
+
+// Overlays and annotations are meant to sit on top of other shapes.
+const NO_COLLISION = new Set(["highlight_region", "plot_points", "draw_arrow"]);
+
+/** Moves a newly drawn command down, as a group, until it no longer collides with earlier writing in its section. */
+function resolveCollisions(editor: Editor, commandId: string, sectionY: number, commandType: string) {
+  if (NO_COLLISION.has(commandType)) return;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const board = tutorShapes(editor);
+    const mine = board.filter((shape) => getTutorTag(shape)?.commandId === commandId);
+    const group = unionBounds(editor, mine);
+    if (!group) return;
+
+    const blocker = board
+      .filter((shape) => {
+        const info = tutorInfo(shape);
+        return (
+          getTutorTag(shape)?.commandId !== commandId &&
+          shape.type !== "arrow" &&
+          info.sectionY === sectionY &&
+          !NO_COLLISION.has(info.commandType)
+        );
+      })
+      .map((shape) => editor.getShapePageBounds(shape.id))
+      .find((bounds) => bounds && collides(group, bounds));
+    if (!blocker) return;
+
+    const dy = blocker.maxY + COLLISION_GAP - group.minY;
+    editor.updateShapes(mine.map((shape) => ({ id: shape.id, type: shape.type, y: shape.y + dy })));
+  }
+}
+
+/** Pans and zooms so the answer currently being taught fills the board. */
+export function focusCurrentSection(editor: Editor, animate = true) {
+  const sectionY = sectionOffsets.get(editor);
+  if (sectionY === undefined) return;
+  const bounds = unionBounds(
+    editor,
+    tutorShapes(editor).filter((shape) => tutorInfo(shape).sectionY === sectionY),
+  );
+  if (!bounds) return;
+  editor.zoomToBounds(
+    { x: bounds.minX, y: bounds.minY, w: bounds.maxX - bounds.minX, h: bounds.maxY - bounds.minY },
+    { inset: 48, targetZoom: 1, ...(animate ? { animation: { duration: 300 } } : {}) },
+  );
+}
+
 export function applyWhiteboardEvents(
   editor: Editor,
   events: WhiteboardEventInput[],
@@ -600,8 +742,13 @@ export function applyWhiteboardEvents(
       continue;
     }
 
+    const sectionY = sectionFor(editor, event);
+
     if (parsed.data.type === "clear_region") {
-      clearTutorShapes(editor, parsed.data.payload.region);
+      const region = parsed.data.payload.region;
+      clearTutorShapes(editor, region && { ...region, y: region.y + sectionY });
+      // A wiped board starts again at the top.
+      if (!region) sectionOffsets.set(editor, 0);
       result.applied += 1;
       continue;
     }
@@ -614,12 +761,23 @@ export function applyWhiteboardEvents(
         .filter((tag) => tag?.commandId === event.id)
         .map((tag) => tag!.shapeIndex),
     );
-    const missingShapes = shapes.filter(
-      (_, index) => !existingIndexes.has(index),
-    );
+    const missingShapes = shapes
+      .filter((_, index) => !existingIndexes.has(index))
+      .map((shape) => ({
+        ...shape,
+        y: (shape.y ?? 0) + sectionY,
+        meta: {
+          gurukula: {
+            ...(shape.meta?.gurukula as object),
+            sectionY,
+            commandType: parsed.data.type,
+          },
+        },
+      }));
 
     if (missingShapes.length > 0) {
       editor.createShapes(missingShapes);
+      resolveCollisions(editor, event.id, sectionY, parsed.data.type);
       result.applied += 1;
     } else {
       result.skipped += 1;
