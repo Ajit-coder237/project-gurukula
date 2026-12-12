@@ -1,6 +1,10 @@
 import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
+import type { Route } from "next";
+
+// shortcut: Next 15.5 typed routes reject the bare path of an optional catch-all ([[...sign-in]]); drop the cast once Next types it.
+const SIGN_IN = "/sign-in" as Route;
 
 export default async function NewLessonPage({
   searchParams,
@@ -11,7 +15,7 @@ export default async function NewLessonPage({
   if (!courseId) return <div className="p-8">Missing course ID</div>;
 
   const user = await getOrCreateCurrentUser();
-  if (!user) redirect("/sign-in");
+  if (!user) redirect(SIGN_IN);
 
   const course = await prisma.course.findFirst({
     where: { id: courseId, userId: user.id },

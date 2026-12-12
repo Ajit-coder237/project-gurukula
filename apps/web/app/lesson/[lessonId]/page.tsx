@@ -6,6 +6,10 @@ import {
   type LessonConversationMessage,
 } from "@/components/LessonClient";
 import { notFound, redirect } from "next/navigation";
+import type { Route } from "next";
+
+// shortcut: Next 15.5 typed routes reject the bare path of an optional catch-all ([[...sign-in]]); drop the cast once Next types it.
+const SIGN_IN = "/sign-in" as Route;
 
 const sourceCitationsSchema = z.array(
   z.object({
@@ -26,7 +30,7 @@ export default async function LessonPage({
 }) {
   const { lessonId } = await params;
   const user = await getOrCreateCurrentUser();
-  if (!user) redirect("/sign-in");
+  if (!user) redirect(SIGN_IN);
 
   const lesson = await prisma.lesson.findFirst({
     where: { id: lessonId, userId: user.id },

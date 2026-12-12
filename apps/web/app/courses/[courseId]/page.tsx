@@ -38,7 +38,10 @@ export default async function CoursePage({
   return (
     <main className="mx-auto max-w-6xl space-y-6 p-8">
       <header>
-        <h1 className="text-3xl font-semibold">{course.title}</h1>
+        <Link href="/" className="text-sm text-slate-400 hover:text-slate-200">
+          ← Your courses
+        </Link>
+        <h1 className="mt-3 text-3xl font-semibold">{course.title}</h1>
         <p className="mt-1 text-slate-300">
           Progress {Math.round(course.progressPct)}%
         </p>
