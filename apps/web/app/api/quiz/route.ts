@@ -46,7 +46,7 @@ export async function POST(req: Request) {
         messages: [
           {
             role: "system",
-            content: `Create a rigorous educational quiz. Return only valid JSON. Each question must have prompt, questionType, answerKey, and explanation. For MCQ, provide 3-5 distinct string options and set answerKey to { correctOption: "the exact text of one option" }. For SHORT_ANSWER, omit options and set answerKey to { acceptedAnswers: ["one or more concise accepted answers"] }. Do not add any other answerKey fields. Include a concise explanation. Do not include markdown fences.`,
+            content: `Create a rigorous educational quiz. Return only a JSON object of the form {"questions": [...]}. Each question must have prompt, questionType, answerKey, and explanation. For MCQ, provide 3-5 distinct string options and set answerKey to { correctOption: "the exact text of one option" }. For SHORT_ANSWER, omit options and set answerKey to { acceptedAnswers: ["one or more concise accepted answers"] }. Do not add any other answerKey fields. Include a concise explanation. Do not include markdown fences.`,
           },
           {
             role: "user",
@@ -56,9 +56,18 @@ export async function POST(req: Request) {
       }),
     );
 
-    const generated = generatedQuizSchema.parse(
-      JSON.parse(completion.choices[0]?.message?.content ?? ""),
+    const generated = parseGeneratedQuiz(
+      completion.choices[0]?.message?.content,
     );
+    if (!generated) {
+      return Response.json(
+        {
+          error:
+            "The quiz generator returned an unusable quiz. Please try again.",
+        },
+        { status: 502 },
+      );
+    }
     const quiz = await prisma.quiz.create({
       data: {
         courseId: course.id,
@@ -91,12 +100,30 @@ export async function POST(req: Request) {
 
     return Response.json(toStudentQuiz(quiz), { status: 201 });
   } catch (error) {
-    return Response.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Unable to generate quiz",
-      },
-      { status: 400 },
+    if (error instanceof z.ZodError || error instanceof SyntaxError) {
+      return Response.json({ error: "Invalid quiz request" }, { status: 400 });
+    }
+    // Provider and database errors can carry keys or internals; keep them in the server log.
+    console.error(
+      "[quiz] Generation failed.",
+      error instanceof Error ? error.message : error,
     );
+    return Response.json(
+      { error: "Unable to generate a quiz right now. Please try again." },
+      { status: 502 },
+    );
+  }
+}
+
+/** Validates model output; some models (e.g. Gemini) return the question list without the wrapper object. */
+function parseGeneratedQuiz(content: string | null | undefined) {
+  try {
+    const raw: unknown = JSON.parse(content ?? "");
+    const parsed = generatedQuizSchema.safeParse(
+      Array.isArray(raw) ? { questions: raw } : raw,
+    );
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
   }
 }

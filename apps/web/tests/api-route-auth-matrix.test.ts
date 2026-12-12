@@ -62,7 +62,10 @@ vi.mock("@/lib/quiz-response", () => ({
   toStudentQuiz: (value: unknown) => value,
 }));
 vi.mock("@/lib/quiz-schema", () => ({
-  generatedQuizSchema: { parse: (value: unknown) => value },
+  generatedQuizSchema: {
+    parse: (value: unknown) => value,
+    safeParse: (value: unknown) => ({ success: true, data: value }),
+  },
 }));
 vi.mock("@/lib/ingestion/embeddings", () => ({
   createQueryEmbedding: vi.fn(),

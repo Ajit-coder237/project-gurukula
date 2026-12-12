@@ -24,9 +24,7 @@ vi.mock("@tutoros/db/client", () => ({
   },
 }));
 vi.mock("@/lib/auth", () => ({ getOrCreateCurrentUser: vi.fn() }));
-vi.mock("@/lib/quiz-schema", () => ({
-  generatedQuizSchema: { parse: (value: unknown) => value },
-}));
+vi.mock("@/lib/quiz-schema", () => import("../lib/quiz-schema"));
 vi.mock("@/lib/quiz-response", () => ({
   toStudentQuiz: (quiz: {
     id: string;
@@ -193,5 +191,40 @@ describe("quiz generation route ownership", () => {
         }),
       }),
     );
+  });
+
+  it("accepts a bare question list, as Gemini returns it", async () => {
+    const question = {
+      prompt: "What is a p-value?",
+      questionType: "SHORT_ANSWER",
+      answerKey: { acceptedAnswers: ["probability of data as extreme"] },
+      explanation: "Under the null hypothesis.",
+    };
+    openAiCreate.mockResolvedValue({
+      choices: [{ message: { content: JSON.stringify([question]) } }],
+    });
+
+    const response = await POST(request());
+    expect(response.status).toBe(201);
+    expect(db.createQuiz).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          questions: { create: [expect.objectContaining({ prompt: "What is a p-value?" })] },
+        }),
+      }),
+    );
+  });
+
+  it("returns a readable 502 and saves nothing when the model output is unusable", async () => {
+    openAiCreate.mockResolvedValue({
+      choices: [{ message: { content: '{"questions": [{"prompt": "x"}]}' } }],
+    });
+
+    const response = await POST(request());
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: "The quiz generator returned an unusable quiz. Please try again.",
+    });
+    expect(db.createQuiz).not.toHaveBeenCalled();
   });
 });
