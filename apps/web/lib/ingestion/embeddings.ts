@@ -25,15 +25,18 @@ export async function createEmbeddings(texts: string[]): Promise<number[][]> {
 
     const ordered = new Array<number[]>(batch.length);
     for (const item of response.data) {
-      if (item.index < 0 || item.index >= batch.length) {
+      // Gemini omits `index` when it is 0 (protobuf drops default values).
+      const index = item.index ?? 0;
+      if (!Number.isInteger(index) || index < 0 || index >= batch.length) {
         throw new Error(
           "The embedding provider returned an invalid item index.",
         );
       }
-      ordered[item.index] = item.embedding;
+      ordered[index] = item.embedding;
     }
 
-    if (ordered.some((embedding) => !embedding)) {
+    // Array.from turns holes into undefined; .some() alone skips holes.
+    if (Array.from(ordered).some((embedding) => !embedding)) {
       throw new Error("The embedding provider returned an incomplete batch.");
     }
     if (

@@ -333,7 +333,9 @@ async function extractPdfSections(
   bytes: Uint8Array,
 ): Promise<ExtractedSection[]> {
   const loadingTask = getDocument({
-    data: bytes,
+    // pdf.js 5 rejects Node Buffers (a Uint8Array subclass) and may detach the
+    // array it is given, so hand it a plain copy.
+    data: new Uint8Array(bytes),
     useSystemFonts: true,
     isEvalSupported: false,
     stopAtErrors: true,

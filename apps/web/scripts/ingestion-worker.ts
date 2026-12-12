@@ -174,6 +174,12 @@ async function processJob(job: {
     }
   } catch (error) {
     const message = getSafeFailureMessage(error);
+    // The stored/user-facing message is sanitized; keep the real cause in the worker log.
+    console.error("[ingestion-worker] Processing error.", {
+      jobId: job.id,
+      materialId: job.materialId,
+      error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+    });
     if (job.attempts < job.maxAttempts) {
       const delayMs = calculateIngestionRetryDelayMs(job.attempts);
       const rescheduled = await rescheduleIngestionJob(
