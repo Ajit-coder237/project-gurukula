@@ -68,6 +68,7 @@ export function LessonClient({
     timersRef.current = [];
     audioRef.current?.pause();
     audioRef.current = null;
+    if (typeof window !== "undefined") window.speechSynthesis?.cancel();
     flushRef.current?.();
   }, []);
 
@@ -133,6 +134,29 @@ export function LessonClient({
         }
         audioUrl = URL.createObjectURL(await response.blob());
       } catch (cause) {
+        // Server voice can run out (Gemini's free tier allows 10 speech
+        // requests a day); the browser's own voice is free and unlimited.
+        if ("speechSynthesis" in window) {
+          const utterance = new SpeechSynthesisUtterance(speech);
+          utterance.rate = 0.95;
+          const finish = () => {
+            flushRef.current = null;
+            drawUpTo(events.length);
+            setSpeaking(false);
+          };
+          flushRef.current = finish;
+          utterance.onend = finish;
+          utterance.onerror = finish;
+          // The browser gives no duration up front: pace drawing at ~150 words a minute.
+          const estimatedMs = speech.split(/\s+/).length * 400;
+          const gap = estimatedMs / (events.length + 1);
+          timersRef.current = events.map((_, index) =>
+            window.setTimeout(() => drawUpTo(index + 1), gap * (index + 1)),
+          );
+          setSpeaking(true);
+          window.speechSynthesis.speak(utterance);
+          return;
+        }
         setError(
           `${cause instanceof Error ? cause.message : "Voice is unavailable"} · showing the board without narration`,
         );
