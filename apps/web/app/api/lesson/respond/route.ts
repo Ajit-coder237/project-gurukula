@@ -4,6 +4,7 @@ import { tutorMessageSchema } from "@/lib/validation";
 import { tutorRespond } from "@/lib/tutorEngine";
 import { getOrCreateCurrentUser } from "@/lib/auth";
 import { toTutorHistory } from "@/lib/conversation-history";
+import { queueAnimation, type AnimationJobView } from "@/lib/animation";
 import {
   TutorConfigurationError,
   TutorOutputError,
@@ -122,7 +123,15 @@ export async function POST(req: Request) {
       },
     ];
 
-    return Response.json({ ...tutor, messages, whiteboardEvents });
+    // Best effort: a render failure must not lose the saved teaching turn.
+    let animationJob: AnimationJobView | undefined;
+    if (tutor.recommendAnimation) {
+      animationJob = await queueAnimation(lesson.id, tutor.recommendAnimation).catch(
+        () => undefined,
+      );
+    }
+
+    return Response.json({ ...tutor, messages, whiteboardEvents, animationJob });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return Response.json(

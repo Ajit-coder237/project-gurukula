@@ -5,6 +5,7 @@ import { retrieveCourseContext } from "@tutoros/db/retrieval";
 import type { TutorResponsePayload, WhiteboardCommand } from "@tutoros/types";
 import { whiteboardCommandSchema } from "@/lib/whiteboard/commands";
 import { createQueryEmbedding } from "@/lib/ingestion/embeddings";
+import { animationRequestSchema } from "@/lib/animation";
 import type { TutorHistoryMessage } from "@/lib/conversation-history";
 import {
   discloseInsufficientEvidence,
@@ -142,6 +143,10 @@ export async function tutorRespond(input: {
                   additionalProperties: false,
                 },
               },
+              animation: {
+                type: ["object", "null"],
+                additionalProperties: true,
+              },
             },
             required: [
               "answer",
@@ -167,6 +172,7 @@ export async function tutorRespond(input: {
       return validated.success ? [validated.data as WhiteboardCommand] : [];
     })
     .slice(0, 6);
+  const animation = animationRequestSchema.safeParse(parsed.animation);
 
   // Tutor conversation alone is not proof of mastery. Verified quiz outcomes
   // and explicit post-quiz confidence reflections update topic confidence in
@@ -177,6 +183,7 @@ export async function tutorRespond(input: {
     checkForUnderstanding: parsed.checkForUnderstanding,
     practiceTask: parsed.practiceTask,
     whiteboardActions,
+    ...(animation.success ? { recommendAnimation: animation.data } : {}),
     citations: contexts.map((context) => ({
       chunkId: context.chunkId,
       materialId: context.materialId,

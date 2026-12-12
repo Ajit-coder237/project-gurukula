@@ -33,6 +33,7 @@ vi.mock("@/lib/tutor-response", () => ({
   TutorTimeoutError: class extends Error {},
 }));
 vi.mock("@/lib/tutorEngine", () => ({ tutorRespond: vi.fn() }));
+vi.mock("@/lib/animation", () => ({ queueAnimation: vi.fn() }));
 vi.mock("@/lib/conversation-history", () => ({
   toTutorHistory: vi.fn(() => []),
 }));

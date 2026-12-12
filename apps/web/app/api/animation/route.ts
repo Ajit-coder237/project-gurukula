@@ -1,12 +1,9 @@
 import { z } from "zod";
 import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
+import { animationRequestSchema, queueAnimation } from "@/lib/animation";
 
-const schema = z.object({
-  lessonId: z.string().min(1),
-  conceptType: z.string().trim().min(1).max(80),
-  prompt: z.string().trim().min(1).max(4000)
-});
+const schema = animationRequestSchema.extend({ lessonId: z.string().min(1) });
 
 export async function POST(req: Request) {
   const user = await getOrCreateCurrentUser();
@@ -14,30 +11,27 @@ export async function POST(req: Request) {
     return Response.json({ error: "Authentication required" }, { status: 401 });
   }
 
-  try {
-    const payload = schema.parse(await req.json());
-    const lesson = await prisma.lesson.findFirst({
-      where: { id: payload.lessonId, userId: user.id },
-      select: { id: true }
-    });
-    if (!lesson) {
-      return Response.json({ error: "Lesson not found" }, { status: 404 });
-    }
-
-    const job = await prisma.animationJob.create({
-      data: {
-        lessonId: lesson.id,
-        conceptType: payload.conceptType,
-        prompt: payload.prompt,
-        status: "QUEUED"
-      }
-    });
-
-    return Response.json({ jobId: job.id, status: job.status }, { status: 202 });
-  } catch (error) {
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
     return Response.json(
-      { error: error instanceof Error ? error.message : "Unable to queue animation" },
-      { status: 400 }
+      { error: "Invalid animation request", issues: parsed.error.issues },
+      { status: 400 },
     );
+  }
+
+  const { lessonId, ...request } = parsed.data;
+  const lesson = await prisma.lesson.findFirst({
+    where: { id: lessonId, userId: user.id },
+    select: { id: true },
+  });
+  if (!lesson) {
+    return Response.json({ error: "Lesson not found" }, { status: 404 });
+  }
+
+  try {
+    const job = await queueAnimation(lesson.id, request);
+    return Response.json(job, { status: 202 });
+  } catch {
+    return Response.json({ error: "Unable to queue animation" }, { status: 500 });
   }
 }

@@ -65,7 +65,14 @@ export interface AnimationRequest {
     | "geometric_transformations"
     | "probability_statistics"
     | "algorithm_data_structures";
-  prompt: string;
+  /** Data for the animation service's fixed scene template; never code. */
+  spec: {
+    title: string;
+    steps: string[];
+    function?: "linear" | "square" | "cube" | "sin" | "cos" | "exp" | "log" | null;
+    points: [number, number][];
+    xRange: [number, number];
+  };
 }
 
 export interface MasteryDelta {
