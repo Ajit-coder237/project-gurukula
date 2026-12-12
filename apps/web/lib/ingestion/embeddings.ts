@@ -1,15 +1,9 @@
-import OpenAI from "openai";
+import { embeddingClient, embeddingModelName } from "@/lib/ai-provider";
 
-export const EMBEDDING_MODEL = "text-embedding-3-small";
+// Stored with every vector; retrieval only compares vectors from the same model.
+export const EMBEDDING_MODEL = embeddingModelName();
 export const EMBEDDING_DIMENSIONS = 1_536;
 const EMBEDDING_BATCH_SIZE = 32;
-
-function createOpenAIClient() {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey)
-    throw new Error("OPENAI_API_KEY is required for semantic course search.");
-  return new OpenAI({ apiKey, maxRetries: 3, timeout: 60_000 });
-}
 
 export async function createEmbeddings(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return [];
@@ -17,7 +11,7 @@ export async function createEmbeddings(texts: string[]): Promise<number[][]> {
     throw new Error("Embedding inputs cannot be empty.");
   }
 
-  const client = createOpenAIClient();
+  const client = embeddingClient();
   const embeddings: number[][] = [];
 
   for (let offset = 0; offset < texts.length; offset += EMBEDDING_BATCH_SIZE) {

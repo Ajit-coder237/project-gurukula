@@ -37,6 +37,23 @@ FUNCTIONS = {
 }
 
 
+def visible_spans(fn, x_min: float, x_max: float, y_limit: float = 4.0) -> list[tuple[float, float]]:
+    """x-intervals where the curve stays on the -4..4 axes, so steep curves stop at the edge."""
+    xs = np.linspace(x_min, x_max, 400)
+    inside = np.abs(fn(xs)) <= y_limit
+    spans, start = [], None
+    for x, ok in zip(xs, inside):
+        if ok and start is None:
+            start = x
+        elif not ok and start is not None:
+            spans.append((start, prev))
+            start = None
+        prev = x
+    if start is not None:
+        spans.append((start, xs[-1]))
+    return [(a, b) for a, b in spans if b > a]
+
+
 class TutorScene(Scene):
     def construct(self) -> None:
         with open(os.environ["SCENE_SPEC"], encoding="utf-8") as handle:
@@ -75,12 +92,11 @@ class TutorScene(Scene):
         group = VGroup(axes)
         self.play(Create(axes))
         name = spec.get("function")
-        if name:
-            fn = FUNCTIONS[name]
-            # Keep steep curves (exp, cube) inside the visible y-range.
-            curve = axes.plot(lambda x: float(np.clip(fn(x), -4, 4)), x_range=[x_min, x_max], color=BLUE)
-            group.add(curve)
-            self.play(Create(curve), run_time=2)
+        spans = visible_spans(FUNCTIONS[name], x_min, x_max) if name else []
+        if spans:
+            curves = VGroup(*(axes.plot(FUNCTIONS[name], x_range=[a, b], color=BLUE) for a, b in spans))
+            group.add(curves)
+            self.play(Create(curves), run_time=2)
         for x, y in spec.get("points", []):
             dot = Dot(axes.c2p(x, float(np.clip(y, -4, 4))), color=YELLOW)
             group.add(dot)

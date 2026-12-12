@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { withChatFallback } from "@/lib/ai-provider";
 import { z } from "zod";
 import { prisma } from "@tutoros/db/client";
 import { getOrCreateCurrentUser } from "@/lib/auth";
@@ -39,23 +39,25 @@ export async function POST(req: Request) {
       topicTitle = topic.title;
     }
 
-    const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-    const completion = await client.responses.create({
-      model: "gpt-4.1-mini",
-      input: [
-        {
-          role: "system",
-          content: `Create a rigorous educational quiz. Return only valid JSON. Each question must have prompt, questionType, answerKey, and explanation. For MCQ, provide 3-5 distinct string options and set answerKey to { correctOption: "the exact text of one option" }. For SHORT_ANSWER, omit options and set answerKey to { acceptedAnswers: ["one or more concise accepted answers"] }. Do not add any other answerKey fields. Include a concise explanation. Do not include markdown fences.`,
-        },
-        {
-          role: "user",
-          content: `Create 3 questions for the topic: ${topicTitle}. Include a mix of MCQ and short answer questions. Title: ${payload.title}`,
-        },
-      ],
-    });
+    const completion = await withChatFallback(({ client, model }) =>
+      client.chat.completions.create({
+        model,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `Create a rigorous educational quiz. Return only valid JSON. Each question must have prompt, questionType, answerKey, and explanation. For MCQ, provide 3-5 distinct string options and set answerKey to { correctOption: "the exact text of one option" }. For SHORT_ANSWER, omit options and set answerKey to { acceptedAnswers: ["one or more concise accepted answers"] }. Do not add any other answerKey fields. Include a concise explanation. Do not include markdown fences.`,
+          },
+          {
+            role: "user",
+            content: `Create 3 questions for the topic: ${topicTitle}. Include a mix of MCQ and short answer questions. Title: ${payload.title}`,
+          },
+        ],
+      }),
+    );
 
     const generated = generatedQuizSchema.parse(
-      JSON.parse(completion.output_text),
+      JSON.parse(completion.choices[0]?.message?.content ?? ""),
     );
     const quiz = await prisma.quiz.create({
       data: {
